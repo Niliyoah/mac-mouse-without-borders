@@ -13,3 +13,13 @@ __pycache__/
 *.p12
 *.pem
 *.key
+*.pfx
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.dmg
+*.pkg
+*.xcarchive/
+*.dSYM/
+Tests/Peer103/bin/
+Tests/Peer103/obj/

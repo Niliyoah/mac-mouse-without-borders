@@ -2,7 +2,7 @@
 // 界面语言：跟随系统 / 简体中文 / English。
 //
 // 【为什么不用 Localizable.strings + .lproj】
-//   本工程是 SwiftPM 可执行文件，再由 build_app.sh 组装成 .app。SwiftUI 的
+//   本工程是 SwiftPM 可执行文件，再由 scripts/build.sh 组装成 .app。SwiftUI 的
 //   `Text("字面量")` 走 `Bundle.main` 查 .lproj 资源 —— 而 SwiftPM 的资源包是
 //   独立 .bundle，不在 Bundle.main 里，需要额外把 .lproj 拷进 app bundle、还要处理
 //   `defaultLocalization`，链路长且容易"看着配好了其实没生效"。
@@ -75,10 +75,16 @@ public func LF(_ zh: String, _ args: CVarArg...) -> String {
 /// `--lang-selftest` 会核对"表里的键都能被 L() 命中"，但**查不出"源码有、表里没有"**
 /// —— 那个只能靠 grep 中文文案 + 人工过一遍。
 let Self_enTable: [String: String] = [
+    "开启后，复制文件就会发给 Windows，无需粘贴。": "When on, copying sends the file without a paste step.",
+    "复制脱敏摘要": "Copy safe summary",
+    "只复制事件计数，不包含日志原文。": "Copy event counts only. Raw logs stay on this Mac.",
     // ---- 页签 / 顶栏 / 底栏 ----
     "基础设置": "Basics",
-    "文件传输": "File Transfer",
-    "键盘映射": "Key Mapping",
+    "指针": "Pointer",
+    "跨屏指针": "Pointer across screens",
+    "远端速度": "Remote speed",
+    "文件传输": "Files",
+    "键盘映射": "Keys",
     "日志和帮助": "Logs & Help",
     "⟶ 正在控制 Windows": "⟶ Controlling Windows",
     "断开": "Disconnect",
@@ -223,13 +229,13 @@ let Self_enTable: [String: String] = [
     "Finder 复制文件(Cmd+C)自动同步": "Auto-sync files copied in Finder (⌘C)",
     "端口": "Port",
     "留空 = MWB 原生剪贴板通道（主通道端口-1，即 15100）。Windows 端用 MWB 自带拖放实现接收，无需额外程序。":
-        "Empty = the native MWB clipboard channel (main port − 1, i.e. 15100). Windows receives with its built-in drag-and-drop; no extra program needed.",
+        "Leave blank to use the main port minus one (normally 15100). Windows receives files through PowerToys.",
     "剪贴板": "Clipboard",
     "同步图片剪贴板": "Sync image clipboard",
     "文本一直同步。图片按 MWB 原生做法传 PNG；超过 1MB 自动改走「发心跳 → 对端回连拉取」，不必额外设置。":
-        "Text always syncs. Images are sent as PNG per the native MWB protocol; above 1 MB they switch to “beat → peer dials back to pull”. No setup needed.",
+        "Text syncs automatically. Windows fetches PNG images over 1 MB through a separate connection.",
     "注：>1MB 的图要在「把控制权交回 Windows」的那一刻才会推送，稍等 1~2 秒。":
-        "Note: images >1 MB are pushed the moment control is handed back to Windows — wait 1–2 s.",
+        "For large images, switch to Windows and wait 1–2 s.",
     "通道": "Channels",
     "控制通道": "Control",
     "文件 / 图片": "File / Image",
@@ -239,7 +245,7 @@ let Self_enTable: [String: String] = [
     "TCP 15100 —— 独立于控制通道，互不阻塞。":
         "TCP 15100 — independent of the control channel, non-blocking.",
     "图片剪贴板内容直接写进本机剪贴板；其它文件落在「桌面/MouseWithoutBorders/」。":
-        "Clipboard images go straight into this Mac's clipboard; other files land in Desktop/MouseWithoutBorders/.",
+        "Images go to the clipboard. Files go to Desktop/MouseWithoutBorders/.",
 
     // ---- 键盘映射页 ----
     "Command 键": "Command key",
@@ -257,17 +263,17 @@ let Self_enTable: [String: String] = [
     "打开日志窗口": "Open log window",
     "日志文件 `~/Library/Logs/MWBMac/client.log`（上一次 `~/Library/Logs/MWBMac/client.prev.log`）。终端里 `tail -f ~/Library/Logs/MWBMac/client.log` 可实时观察。":
         "Log file `~/Library/Logs/MWBMac/client.log` (previous run: `~/Library/Logs/MWBMac/client.prev.log`). Watch it live with `tail -f ~/Library/Logs/MWBMac/client.log`.",
-    "需要逐包级细节时，用 `MWB_VERBOSE=1` 启动，会打印每个鼠标/键盘包的数值。":
-        "For per-packet detail, launch with `MWB_VERBOSE=1` to print every mouse/keyboard packet.",
+    "反馈问题请复制脱敏摘要。仅在本机调试时用 `MWB_VERBOSE=1` 启动，会打印每个鼠标/键盘包的数值。":
+        "For a support request, copy the safe summary. For local debugging only, launch with `MWB_VERBOSE=1` to print every mouse/keyboard packet.",
     "快速上手": "Quick start",
     "在「基础设置」填写 Windows 设备名称和安全密钥，点「连接」。":
         "In Basics, enter the Windows device name and security key, then click Connect.",
     "鼠标推到屏幕边缘即跨到 Windows（方位在基础设置里选）。":
         "Push the mouse to the screen edge to cross to Windows (direction is set in the layout board).",
-    "文本、图片、文件剪贴板自动双向同步，无需额外操作。":
-        "Text, image and file clipboard sync both ways automatically.",
+    "文本自动同步。复制文件自动发送需在「文件传输」中开启。":
+        "Text syncs automatically. Turn on Finder file sync under Files if you want it.",
     "侧键 / 滚轮 / 组合键在「键盘映射」页签里逐项设置。":
-        "Side buttons, wheel and chords are configured in the Key Mapping tab.",
+        "Side buttons, wheel and chords are configured in the Keys tab.",
     "遇到问题": "Troubleshooting",
     "键盘在 Windows 上没反应": "Keyboard does nothing on Windows",
     "系统设置 → 隐私与安全性 → 输入监控，勾上无界鼠标 后「完全退出再重开」（该权限对已运行进程不即时生效）。授权入口在「基础设置」页签底部。":

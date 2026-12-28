@@ -63,7 +63,7 @@ public final class ClipboardSync {
     /// 线上分片大小，对齐 PowerToys `Clipboard.DATA_SIZE = 48`。
     public static let chunkSize = 48
 
-    private let pasteboard = NSPasteboard.general
+    private let pasteboard: NSPasteboard
     private var lastChangeCount: Int
     private var lastSentText: String?
     private var lastSentImageDigest: Int?
@@ -108,8 +108,9 @@ public final class ClipboardSync {
 
     private func log(_ s: String) { onLog?(s) }
 
-    public init() {
-        self.lastChangeCount = NSPasteboard.general.changeCount
+    public init(pasteboard: NSPasteboard = .general) {
+        self.pasteboard = pasteboard
+        self.lastChangeCount = pasteboard.changeCount
         let env = ProcessInfo.processInfo.environment
         if env["MWB_CLIP_RICH"] == "0" { self.richFormatsEnabled = false }
         if env["MWB_CLIP_IMAGE"] == "0" { self.imageEnabled = false }
@@ -169,6 +170,8 @@ public final class ClipboardSync {
         guard cc != lastChangeCount else { return nil }
         lastChangeCount = cc
 
+        // Finder copies can also contain filenames and thumbnails. Only the opt-in watcher may send them.
+        guard !hasLocalFileURL() else { return nil }
         let text = pasteboard.string(forType: .string)
 
         // ---- 图片优先的判据 ----
@@ -176,8 +179,8 @@ public final class ClipboardSync {
         // ★ 但**「能当文件读」的剪贴板一律让给文件通道**：Finder 里 ⌘C 一个 .png/.jpg 时，
         //   剪贴板常常同时带 `public.file-url` 与**缩略图**（TIFF/PICT），若在这里走图片分支，
         //   发过去的就是那张缩略小图 —— 用户看到的现象是"复制照片过去变成一张很小很糊的图"。
-        //   文件通道（`Client.checkClipboardFiles`）会把原文件完整送过去，语义才对。
-        if imageEnabled, !hasLocalFileURL(), hasLocalImage(),
+        //   文件通道（`FinderFileWatch`）会把原文件完整送过去，语义才对。
+        if imageEnabled, hasLocalImage(),
            text == nil || text!.isEmpty || Self.looksLikeURL(text!) {
             if let png = localImagePNG(), !png.isEmpty {
                 let digest = png.hashValue
@@ -225,7 +228,7 @@ public final class ClipboardSync {
     /// 本机剪贴板能不能当「文件」读出来（Finder ⌘C、以及部分 App 复制图片时附带的临时文件）。
     /// 为 true 时图片分支要让位 —— 否则会把文件缩略图当成"复制的图片"发出去。
     private func hasLocalFileURL() -> Bool {
-        pasteboard.canReadObject(forClasses: [NSURL.self], options: nil)
+        pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
     }
 
     /// 取本机图片并转成 PNG 字节。

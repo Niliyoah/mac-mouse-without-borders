@@ -1,5 +1,5 @@
 // main.swift — 无界面协议测试入口
-// 用法: mwbmac <windows-host> <port> <securityKey> [machineName] [myID]
+// 用法: mwbmac <windows-host> <port> <--ask-key|--key-stdin> [machineName] [myID]
 // 用途: 验证与 Windows 端 Mouse Without Borders 的连接、加密握手、Hello/Heartbeat 互通。
 //       鼠标/键盘注入与本地捕获需要“辅助功能/输入监控”授权，无授权时会静默失败（属于正常）。
 
@@ -360,13 +360,18 @@ if args.count > 1 && args[1] == "--keymap-selftest" {
 }
 
 guard args.count >= 4 else {
-    fputs("用法: mwbmac <windows-host> <port> <securityKey> [machineName] [myID]\n", stderr)
+    fputs("用法: mwbmac <windows-host> <port> <--ask-key|--key-stdin> [machineName] [myID]\n", stderr)
     exit(1)
 }
 
 let host = args[1]
 let port = UInt16(args[2]) ?? 15101
-let key = args[3]
+// Clipboard subcommands take a host before the port. Validate their arity below.
+let isClipboardCommand = ["--clip-probe", "--clip-push", "--clip-diag", "--clip-diag-bad"].contains(host)
+if !isClipboardCommand && host.hasPrefix("--") && !["--peer", "--listen"].contains(host) {
+    fputs("Unknown command.\n", stderr)
+    exit(1)
+}
 
 /// MWB 靠「机器名」识别每台机器，Windows 端 MWB 里填的名字必须和这里发出的完全一致，
 /// 否则对方会把我们当成未知机器 → 不加进机器矩阵 → 认证通过但之后完全静默。
@@ -400,7 +405,7 @@ let myID = args.count > 5 ? (UInt32(args[5]) ?? 2) : 2
 
 // MARK: - 伪对端模式（自测 / 排障用）
 //
-// 用法: mwbmac --peer <port> <securityKey> [machineName] [myID]
+// 用法: mwbmac --peer <port> <--ask-key|--key-stdin> [machineName] [myID]
 //
 // 在本机扮演一次「Windows 侧」，只在一个端口上监听、接受一个回连、完成握手，
 // 之后静默到进程被杀。
@@ -524,21 +529,19 @@ func serveFakePeer(peerFD: Int32, key: String, name: String, fakeID: UInt32, mag
 
 // MARK: - 剪贴板通道探针
 //
-// 用法: mwbmac --clip-probe <host> <clipPort> <securityKey> <machineName> <myID>
+// 用法: mwbmac --clip-probe <host> <clipPort> <--ask-key|--key-stdin> <machineName> <myID>
 //
 // 只做一次 MWB **原生剪贴板通道**的 ShakeHand 就断开。
 // 【为什么要它】剪贴板通道（15100）与主通道是两条独立 TCP，握手也不同：
-// 主通道跑 10 个 Handshake 挑战，剪贴板通道只交换「16 字节预热块 + 64 字节头包」。
-// 想确认「同一套 legacy 固定 salt/IV 加密在剪贴板通道上是否也成立」，
-// 跑这个探针一条命令就有结论，不必启动完整 UI 去猜。
+// 这个独立诊断入口不持有主会话，不能代替新版协议的完整互通测试。
 if args[1] == "--clip-probe" {
     guard args.count >= 6 else {
-        fputs("用法: mwbmac --clip-probe <host> <clipPort> <securityKey> <machineName> <myID>\n", stderr)
+        fputs("用法: mwbmac --clip-probe <host> <clipPort> <--ask-key|--key-stdin> <machineName> <myID>\n", stderr)
         exit(1)
     }
     let pHost = args[2]
     let pPort = UInt16(args[3]) ?? 15100
-    let pKey  = args[4]
+    let pKey  = readPairingKey(args[4])
     let pName = args[5]
     let pID   = args.count > 6 ? (UInt32(args[6]) ?? 2) : 2
 
@@ -552,19 +555,19 @@ if args[1] == "--clip-probe" {
 
 // MARK: - 剪贴板通道推送测试
 //
-// 用法: mwbmac --clip-push <host> <clipPort> <securityKey> <machineName> <myID> <filePath>
+// 用法: mwbmac --clip-push <host> <clipPort> <--ask-key|--key-stdin> <machineName> <myID> <filePath>
 //
 // 走 MWB 原生剪贴板通道把一个文件推给对端（PostAction=Desktop）。
 // 用来在真实环境验证「握手 → 1024 字节定长头 → 文件字节」整条链路，
 // 以及确认对端确实把它落到 桌面\MouseWithoutBorders\。
 if args[1] == "--clip-push" {
     guard args.count >= 7 else {
-        fputs("用法: mwbmac --clip-push <host> <clipPort> <securityKey> <machineName> <myID> <filePath>\n", stderr)
+        fputs("用法: mwbmac --clip-push <host> <clipPort> <--ask-key|--key-stdin> <machineName> <myID> <filePath>\n", stderr)
         exit(1)
     }
     let pHost = args[2]
     let pPort = UInt16(args[3]) ?? 15100
-    let pKey  = args[4]
+    let pKey  = readPairingKey(args[4])
     let pName = args[5]
     let pID   = UInt32(args[6]) ?? 2
     let pFile = URL(fileURLWithPath: args[7])
@@ -585,19 +588,19 @@ if args[1] == "--clip-push" {
 
 // MARK: - 剪贴板通道接受性诊断
 //
-// 用法: mwbmac --clip-diag <host> <clipPort> <securityKey> <machineName> <myID> <filePath>
+// 用法: mwbmac --clip-diag <host> <clipPort> <--ask-key|--key-stdin> <machineName> <myID> <filePath>
 //
 // 握手 + 只发 1024 字节头 + poll，判定对端是【接受】还是【拒绝】。
 // 【为什么需要】Windows 拒绝前也会先把它的头包发出来，所以「读到对端头包」不能证明被接受；
 // 而小文件推送即使被拒绝也可能因为写进内核缓冲而假性成功（只有 >= 几十 KB 才会暴露 EPIPE）。
 if args[1] == "--clip-diag" {
     guard args.count >= 7 else {
-        fputs("用法: mwbmac --clip-diag <host> <clipPort> <securityKey> <machineName> <myID> <filePath>\n", stderr)
+        fputs("用法: mwbmac --clip-diag <host> <clipPort> <--ask-key|--key-stdin> <machineName> <myID> <filePath>\n", stderr)
         exit(1)
     }
     let pHost = args[2]
     let pPort = UInt16(args[3]) ?? 15100
-    let pKey  = args[4]
+    let pKey  = readPairingKey(args[4])
     let pName = args[5]
     let pID   = UInt32(args[6]) ?? 2
     let pFile = URL(fileURLWithPath: args[7])
@@ -612,18 +615,18 @@ if args[1] == "--clip-diag" {
 
 // MARK: - 剪贴板通道「坏头」诊断
 //
-// 用法: mwbmac --clip-diag-bad <host> <clipPort> <securityKey> <machineName> <myID> <filePath>
+// 用法: mwbmac --clip-diag-bad <host> <clipPort> <--ask-key|--key-stdin> <machineName> <myID> <filePath>
 //
 // 发一个**故意非法**的数据头（size 字段不是数字）。PowerToys 在解析失败时是 return（不关连接），
 // 所以：连接保持 = 已经越过 ShakeHand 校验（问题在落盘环节）；连接被关 = 拒绝发生在 ShakeHand。
 if args[1] == "--clip-diag-bad" {
     guard args.count >= 7 else {
-        fputs("用法: mwbmac --clip-diag-bad <host> <clipPort> <securityKey> <machineName> <myID> <filePath>\n", stderr)
+        fputs("用法: mwbmac --clip-diag-bad <host> <clipPort> <--ask-key|--key-stdin> <machineName> <myID> <filePath>\n", stderr)
         exit(1)
     }
     let pHost = args[2]
     let pPort = UInt16(args[3]) ?? 15100
-    let pKey  = args[4]
+    let pKey  = readPairingKey(args[4])
     let pName = args[5]
     let pID   = UInt32(args[6]) ?? 2
     let pFile = URL(fileURLWithPath: args[7])
@@ -636,6 +639,7 @@ if args[1] == "--clip-diag-bad" {
     exit(0)
 }
 
+let key = readPairingKey(args[3])
 if args[1] == "--peer" || args[1] == "--listen" {
     // 自己建监听 socket，**不能**复用 MWBListener —— 它内部有独立的 accept 循环，
     // 会和这里抢同一个连接，导致一半连接走它那套（在对端也是我们时会死锁）的握手。

@@ -68,7 +68,7 @@ static class Peer
         {
             clip.CompleteWriting();
             string header = Encoding.Unicode.GetString(Read(clip, 1024)).TrimEnd('\0');
-            Require(scenario != "file" ? header == "70003*text" : header.StartsWith("70003*") && header.EndsWith(".bin"));
+            Require(scenario != "file" ? header == "70003*text" : header.StartsWith("70003*/MWB/image-") && header.EndsWith(".bin"));
             Require(Read(clip, data.Length).SequenceEqual(data));
             Require(clip.ReadByte() == -1);
         }

@@ -113,7 +113,7 @@ struct ContentView: View {
     /// 弹出面板的高度（pt）。
     ///
     /// 【为什么是动态算的】过去写死 `maxHeight: 560`，而内容只有 478pt ——
-    /// 一进「高级设置」就得在小窗口里来回滚，用户反馈"弹出的面板太短"。
+    /// 高级设置需要额外的纵向空间。
     /// 现在撑到「屏幕放得下的最大高度」：理论上限取原值的两倍（1120pt），
     /// 屏幕装不下时取屏幕允许的最大值（`visibleFrame` 已扣掉菜单栏与程序坞）。
     ///
@@ -950,7 +950,7 @@ struct ContentView: View {
                  ? L("协议原生做法：跨过本机整个屏幕宽 = 跨过 Windows 整个屏幕宽，与对端分辨率无关。")
                  : L("按对端像素 1:1：填错会让 Windows 光标明显偏快/偏慢。"))
 
-            Text("Mouse Without Borders · 1.6.0").font(.caption).foregroundStyle(.secondary)
+            Text("Mouse Without Borders · 1.6.1").font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -981,6 +981,7 @@ struct ContentView: View {
             Card(title: L("文件传输"), icon: "arrow.up.arrow.down.square") {
                 ToggleRow(title: L("拖文件到屏幕边缘即发送"), isOn: $state.dropDockEnabled)
                 ToggleRow(title: L("Finder 复制文件(Cmd+C)自动同步"), isOn: $state.clipboardFileEnabled)
+                Hint(L("开启后，复制文件就会发给 Windows，无需粘贴。"))
                 row(L("端口")) {
                     TextField(L("自动"), text: $state.filePortText)
                         .frame(width: 76).textFieldStyle(.roundedBorder)
@@ -1115,13 +1116,13 @@ struct ContentView: View {
                 Text("⌘L").font(.caption2).foregroundStyle(.secondary)
             }
             helpBody(L("日志文件 `~/Library/Logs/MWBMac/client.log`（上一次 `~/Library/Logs/MWBMac/client.prev.log`）。终端里 `tail -f ~/Library/Logs/MWBMac/client.log` 可实时观察。"))
-            helpBody(L("需要逐包级细节时，用 `MWB_VERBOSE=1` 启动，会打印每个鼠标/键盘包的数值。"))
+            helpBody(L("反馈问题请复制脱敏摘要。仅在本机调试时用 `MWB_VERBOSE=1` 启动，会打印每个鼠标/键盘包的数值。"))
 
             Divider()
             SectionTitle(L("快速上手"))
             helpLine("1", L("在「基础设置」填写 Windows 设备名称和安全密钥，点「连接」。"))
             helpLine("2", L("鼠标推到屏幕边缘即跨到 Windows（方位在基础设置里选）。"))
-            helpLine("3", L("文本、图片、文件剪贴板自动双向同步，无需额外操作。"))
+            helpLine("3", L("文本自动同步。复制文件自动发送需在「文件传输」中开启。"))
             helpLine("4", L("侧键 / 滚轮 / 组合键在「键盘映射」页签里逐项设置。"))
 
             Divider()

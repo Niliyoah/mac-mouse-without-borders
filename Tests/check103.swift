@@ -94,7 +94,7 @@ case "push", "fetch", "truncated", "mismatchedPeer", "file":
         precondition(count == expected.count)
     } else if scenario == "file" {
         let file = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
-            .appendingPathComponent(UUID().uuidString + ".bin")
+            .appendingPathComponent("image-" + UUID().uuidString + ".bin")
         try Data(expected).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
         channel.stagedFile = file

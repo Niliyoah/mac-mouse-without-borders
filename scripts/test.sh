@@ -5,6 +5,8 @@ here="$PWD/Tests"
 mkdir -p .build
 tmp="$(mktemp -d "$PWD/.build/mwb-tests.XXXXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
+swiftc Sources/MWBMacClientCore/FinderFileWatch.swift Sources/MWBMacClientApp/SupportSummary.swift "$here/privacyTests.swift" -o "$tmp/privacyTests"
+"$tmp/privacyTests"
 swiftc Sources/MWBMacClientApp/LoginItem.swift "$here/loginItemTests.swift" -o "$tmp/loginItemTests"
 "$tmp/loginItemTests"
 swiftc Sources/MWBMacClientApp/PairingKeychain.swift "$here/pairingTests.swift" -o "$tmp/pairingTests"
@@ -23,7 +25,14 @@ else
 fi
 swiftc -I "$rel" -I "$rel/Modules" -I Sources/CZlibShim/include "$here/check102.swift" "${objects[@]}" -lz -framework IOKit -o "$tmp/check102"
 python3 "$tmp/peer102.py"
-for test in lang clip-origin clip-image conn-reconnect-reset listener-retention reconnect-backoff screen-layout; do
+swiftc -I "$rel" -I "$rel/Modules" -I Sources/CZlibShim/include "$here/clipboardPrivacy.swift" "${objects[@]}" -lz -framework IOKit -o "$tmp/clipboardPrivacy"
+"$tmp/clipboardPrivacy"
+if "$rel/mwbmac" localhost 15101 REJECT_ARGV_TEST > "$tmp/cli.log" 2>&1; then exit 1; fi
+grep -q -- '--key-stdin' "$tmp/cli.log"
+if grep -q 'REJECT_ARGV_TEST' "$tmp/cli.log"; then exit 1; fi
+echo "PASS CLI rejects positional keys without echoing"
+
+for test in lang keycap keymap mouse-map clip-bundle clip-origin clip-image conn-reconnect-reset listener-retention reconnect-backoff screen-layout; do
     "$rel/mwbmac" "--$test-selftest"
 done
 

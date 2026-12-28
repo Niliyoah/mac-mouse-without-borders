@@ -14,16 +14,17 @@ struct MWBLogView: View {
             HStack(spacing: 8) {
                 Text(L("无界鼠标运行日志"))
                     .font(.headline)
-                Text("（\(state.logLines.count) 行）")
+                Text("(\(state.logLines.count))")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Toggle("自动滚动", isOn: $state.logAutoScroll)
+                Toggle(L("自动滚动"), isOn: $state.logAutoScroll)
                     .toggleStyle(.switch).controlSize(.mini)
-                Button("复制全部") { copyAll() }
+                Button(L("复制脱敏摘要")) { copySummary() }
+                    .help(L("只复制事件计数，不包含日志原文。"))
                     .controlSize(.small)
-                Button("在 Finder 中显示") { revealFile() }
+                Button(L("在 Finder 中显示")) { revealFile() }
                     .controlSize(.small)
-                Button("清空") { state.clearLog() }
+                Button(L("清空")) { state.clearLog() }
                     .controlSize(.small)
             }
 
@@ -58,10 +59,10 @@ struct MWBLogView: View {
         .frame(minWidth: 520, minHeight: 320)
     }
 
-    private func copyAll() {
+    private func copySummary() {
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.setString(state.logLines.joined(separator: "\n"), forType: .string)
+        pb.setString(SupportSummary.make(state.logLines), forType: .string)
     }
 
     private func revealFile() {

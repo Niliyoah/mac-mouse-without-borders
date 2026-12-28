@@ -1029,7 +1029,7 @@ public final class InputController {
     private var mouseFlushTimer: DispatchSourceTimer?
     /// 鼠标移动包最小发送间隔（5ms ≈ 200Hz）。
     ///
-    /// ★ 2026-09-14 从 8ms 收紧到 5ms：用户反馈"Windows 里光标不跟手"。
+    /// ★ 2026-09-14 从 8ms 收紧到 5ms：改善远端指针响应。
     /// 位置包是绝对值且每帧累加，限流只降中间点密度；但阈值越大，
     /// 快速移动时对端的采样就越稀、越像"一格一格跳"。200Hz 足以覆盖
     /// 常见鼠标上报率，同时仍能把 1000Hz 事件流削掉 80%。
@@ -1070,7 +1070,6 @@ public final class InputController {
     /// 把光标钉在锚点是**位置控制**：一旦某帧 WindowsServer 的内部 delta 累加
     /// 或者系统把关联恢复，光标就会在 Mac 屏上乱跑（本机实测：独立探针测到
     /// 一次跑掉 276~768px）。而"用户看得见光标在 Mac 上乱跑"正是最直观的抱怨
-    /// （用户原话：「在 mac 的鼠标并没有失焦消失或固定」）。
     /// 隐藏光标是**显示层控制**，与位置控制相互独立 —— 位置万一漏了，用户也看不见，
     /// 这才是真正"消失"的那一半。
     ///
@@ -1086,7 +1085,7 @@ public final class InputController {
         // ★★★ 第一件要做的事：解锁「后台进程控制光标」★★★
         //
         // 2026-09-14 第二次修正（第一次只改了频率，没解决根本问题）：
-        // 用户反馈「hide 计到 1021 次了，光标还是跟着 Windows 一起动」。
+        // 重复隐藏并不能限制光标位移。
         // 用独立探针（CGCursorIsVisible 判定）实测证实：
         //   · 裸调 CGDisplayHideCursor → **返回 success ×3，光标仍然「可见」**；
         //   · 先设 SetsCursorInBackground=true 再 hide → 立刻变成「已隐藏」。
@@ -1175,7 +1174,7 @@ public final class InputController {
 
         // ★ 锁定健康度心跳（每 2s）：跨屏控制期间持续交代"锁得到底怎么样"。
         // 只在进入那一刻报一次是不够的 —— 失守往往发生在中途某一瞬间，
-        // 而用户反馈的"锁不住"正是那个瞬间。心跳让下一次实测直接可判。
+        // 通过心跳确认锁定是否持续生效。
         if Date().timeIntervalSince(lastLockHealthAt) > 2.0 {
             lastLockHealthAt = Date()
             let now = trueCursorLocation() ?? .zero
@@ -2719,7 +2718,7 @@ public final class InputController {
             guard let wvk = windowsVK(fromMac: Int32(rawVK)) else {
                 if keyProbe < 4 {
                     keyProbe += 1
-                    diag("[MWB] 键盘：Mac keycode \(rawVK) 无对应 Windows VK，已忽略")
+                    diag("[MWB] 键盘：按键无对应 Windows VK，已忽略")
                 }
                 return nil
             }
@@ -2745,7 +2744,7 @@ public final class InputController {
                     swallowedKeys.insert(wvk)
                     if chordProbe < 6 {
                         chordProbe += 1
-                        diag("[MWB] 快捷键映射：\(MWBChord.name(for: wvk)) → \(dst)（已改写，原键不再透传）")
+                        diag("[MWB] 已应用快捷键映射")
                     }
                     return nil
                 }
@@ -2753,7 +2752,7 @@ public final class InputController {
 
             if keyProbe < 4 {
                 keyProbe += 1
-                diag("[MWB] 键盘包#\(keyProbe) vk=0x\(String(wvk, radix: 16)) 按下")
+                diag("[MWB] 键盘包#\(keyProbe) 已发送")
             }
             sendKeyPacket(vk: wvk, down: true)
             return nil

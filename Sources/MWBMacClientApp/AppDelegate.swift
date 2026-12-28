@@ -63,7 +63,12 @@ final class AppState: ObservableObject {
     @Published var remoteH: String         { didSet { UD.set(remoteH, forKey: K.rh) } }
     @Published var filePortText: String    { didSet { UD.set(filePortText, forKey: K.filePort) } }
     @Published var dropDockEnabled: Bool   { didSet { UD.set(dropDockEnabled, forKey: K.dock) } }
-    @Published var clipboardFileEnabled: Bool { didSet { UD.set(clipboardFileEnabled, forKey: K.clipFile) } }
+    @Published var clipboardFileEnabled: Bool {
+        didSet {
+            UD.set(clipboardFileEnabled, forKey: K.clipFile)
+            client?.clipboardFileEnabled = clipboardFileEnabled
+        }
+    }
     let loginItem = LoginItem()
     /// 启动后自动连接
     @Published var autoConnect: Bool { didSet { UD.set(autoConnect, forKey: K.auto) } }
@@ -371,7 +376,7 @@ final class AppState: ObservableObject {
         }
         self.filePortText = UD.string(forKey: K.filePort) ?? ""
         self.dropDockEnabled      = UD.object(forKey: K.dock) == nil ? true : UD.bool(forKey: K.dock)
-        self.clipboardFileEnabled = UD.object(forKey: K.clipFile) == nil ? true : UD.bool(forKey: K.clipFile)
+        self.clipboardFileEnabled = UD.bool(forKey: K.clipFile)
         let remember = UD.bool(forKey: K.remember)
         self.rememberKey = remember
         self.autoConnect = remember && UD.bool(forKey: K.auto)
@@ -451,10 +456,6 @@ final class AppState: ObservableObject {
 
     /// 把「跨越边缘」即时下发到**正在运行**的连接。
     ///
-    /// 【为什么必须有】旧实现只在 `connect()` 里 `c.preferredEdge = edge`，
-    /// 于是改完方向后**当前会话仍然用旧方向** —— 面板显示一个值、鼠标行为是另一个值，
-    /// 看起来就像"设置根本没生效/代码有 bug"（2026-10-06 用户反馈）。
-    /// 与 `applyMouseSettings()` 一个思路：能即时就即时，别让用户断开重连。
     /// 现在输入还没接管远端时改也立刻生效（`hasCrossedEdge` 每帧读 `switchEdge`）。
     func applyEdgeToLiveSession() {
         guard let c = client else { return }
@@ -841,6 +842,7 @@ final class AppState: ObservableObject {
                     //   自动重连，同样返回 success（语义 = "客户端已启动"）。真判据是
                     //   `linkEstablished` —— 否则面板会显示"已连接"，而其实一条链路都没有。
                     self.client = c
+                    c.clipboardFileEnabled = self.clipboardFileEnabled
                     self.connected = c.linkEstablished
                     self.startHealthPolling()
                     self.matrix = c.matrix.snapshot()

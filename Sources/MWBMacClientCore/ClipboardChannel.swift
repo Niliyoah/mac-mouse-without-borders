@@ -23,8 +23,7 @@
 //      头 = UTF-16LE("{字节数}*{路径}")，其余补 0，**固定 1024 字节**
 //      （接收端 `deStream.ReadEx(header, 0, 1024)` 写死读这么多）
 //    随后就是文件原始字节。
-//      - 接收端按 `Path.GetFileName(路径)` 取名 —— 所以路径里放 macOS 的绝对路径没问题，
-//        Windows 只取最后一段文件名。
+//      - 用虚拟目录 /MWB/ 区分文件和剪贴板内容，接收端只取文件名。
 //      - 头里若以 "image"/"text" 开头，则走剪贴板内存流分支；普通路径才是文件分支。
 //
 // 3) 落点：PostAction = Desktop(1) 时，Windows 把文件存到
@@ -43,7 +42,7 @@ import Darwin
 /// PowerToys 靠 1024 字节定长头里的「文件名」区分它们（`SocketStuff.SendClipboardData`）：
 ///   - `"{字节数}*image"`  → 剪贴板图片（**PNG 原始字节**）
 ///   - `"{字节数}*text"`   → 剪贴板文本（**DEFLATE 压缩后的多格式打包串**）
-///   - `"{字节数}*{真实路径}"` → 文件
+///   - `"{字节数}*{虚拟路径}"` → 文件
 /// 判定用 `StartsWith("image"/"text", CurrentCultureIgnoreCase)`，所以这里也按前缀判。
 public enum MWBClipboardPayload {
     /// 剪贴板图片：PNG 原始字节（线上就是这个，不再包一层）。
@@ -543,9 +542,10 @@ public final class MWBClipboardChannel {
             return .failure(.ioFailed("读不到文件大小: \(file.path)"))
         }
         // ① 1024 字节头。格式与 PowerToys 完全一致："{字节数}*{路径}"（UTF-16LE）
-        //    接收端只取路径的最后一段当文件名，所以放 macOS 绝对路径是安全的。
+        //    保留固定目录前缀，避免以 image/text 开头的文件名被识别为剪贴板内容。
         var hbuf = [UInt8](repeating: 0, count: 1024)
-        let header = overrideHeader ?? "\(size)*\(file.path)"
+        let name = file.lastPathComponent.replacingOccurrences(of: "*", with: "_")
+        let header = overrideHeader ?? "\(size)*/MWB/\(name)"
         var i = 0
         for u in header.utf16 {
             if i + 1 >= 1024 { break }
@@ -585,7 +585,7 @@ public final class MWBClipboardChannel {
 
         // ② 发头。malformedHeader=true 时头里 size 字段是 "notanumber"
         switch sendDataHeader(fd: fd, enc: session.stream, file: file,
-                              overrideHeader: malformedHeader ? "notanumber*\(file.path)" : nil) {
+                              overrideHeader: malformedHeader ? "notanumber*/MWB/test.bin" : nil) {
         case .failure(let e): return out + "✗ 发头失败: \(e.localizedDescription)"
         case .success(let n):
             out += "② 已发 1024 字节头（\(malformedHeader ? "【故意非法】" : "")声明 \(n) 字节，"
@@ -832,7 +832,7 @@ public final class MWBClipboardChannel {
     ///
     /// ★ 头里的类型名**必须**是 `image` / `text`（小写即可，对端不区分大小写），
     ///   否则 Windows 会把它当文件存到磁盘上，而不是放进剪贴板。
-    /// ★ 文件型载荷交给 `sendDraggedFile`（那条路会带上真实路径）。
+    /// ★ 文件型载荷交给 `sendDraggedFile`（那条路会带上虚拟路径）。
     @discardableResult
     private func sendClipboardPayload(fd: Int32, enc: WireStream, payload: MWBClipboardPayload)
         -> Result<Int64, MWBClipboardError> {

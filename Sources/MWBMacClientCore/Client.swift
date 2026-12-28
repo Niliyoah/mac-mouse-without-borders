@@ -57,8 +57,7 @@ public final class MWBClient {
     private var lastBigClipboardBeatAt: Date?
     /// 屏幕边缘投放带（拖文件过去即发送）
     private let dropPanel = EdgeDropPanel()
-    private var lastClipFiles: [String] = []
-    private var lastClipChangeCount: Int = -1
+    private let finderWatch = FinderFileWatch()
 
     // MARK: - 可供 GUI / 调用方显式指定的配置（优先级高于环境变量）
 
@@ -81,7 +80,11 @@ public final class MWBClient {
     /// 是否启用屏幕边缘投放带
     public var dropDockEnabled: Bool = true
     /// 是否启用「Finder 复制文件即自动同步」
-    public var clipboardFileEnabled: Bool = true
+    public var clipboardFileEnabled: Bool = false {
+        didSet {
+            if oldValue != clipboardFileEnabled { refreshFinderWatch() }
+        }
+    }
     /// 本机在 MWB 机器矩阵里的槽位（1..4）。nil = 自动（随机 ID，由对端 Matrix 学习槽位）。
     ///
     /// 协议里机器 ID 就是 1..4 的物理槽位序号，不是随机 GUID。填对槽位能让
@@ -401,6 +404,7 @@ public final class MWBClient {
         guard !stopped else { return }
         linkDead = true
         linkEstablished = false
+        refreshFinderWatch()
         // 本次断链还没试过重连 ⇒ 清掉"上次失败类型"，第一次重连按**探测间隔**快试
         //（对端可能只是重启了一下，5 秒内就该接回来）。
         lastConnectError = nil
@@ -743,6 +747,7 @@ public final class MWBClient {
                         //   文件传输 / 接收循环）到现在还一次都没起过 —— run() 里那条路径
                         //   没走到。这里是它们唯一的启动点（runtimeStarted 守卫保证只做一次）。
                         self.startRuntimeIfNeeded()
+                        self.refreshFinderWatch()
                         self.announceHello()
                         // ★★ 必须重新起一条鼠标发送线程。
                         //
@@ -1318,14 +1323,7 @@ public final class MWBClient {
             }
         }
 
-        // Finder 里 Cmd+C 复制文件 -> 自动同步到 Windows
-        if clipboardFileEnabled && env["MWB_NOCLIPFILE"] == nil {
-            // 先对齐当前 changeCount，否则启动瞬间会把剪贴板里已有的文件误发一次
-            DispatchQueue.main.async { [weak self] in
-                self?.lastClipChangeCount = NSPasteboard.general.changeCount
-            }
-            startClipboardFileWatch()
-        }
+        refreshFinderWatch()
 
         log("[MWB] 文件传输: MWB 原生剪贴板通道 \(fileTransfer.host):\(clipPort)"
             + "（主通道 \(port)。Windows 端无需额外程序，走它自己的拖放实现）"
@@ -1454,31 +1452,22 @@ public final class MWBClient {
         log("[MWB] [文件] 已通知对端拖拽结束（补发抬起包）")
     }
 
-    /// 轮询系统剪贴板，检测到「文件」被复制（Finder Cmd+C）就推送到 Windows。
-    private func startClipboardFileWatch() {
-        DispatchQueue.global(qos: .background).async { [weak self] in
-            while true {
-                Thread.sleep(forTimeInterval: 0.8)
-                self?.checkClipboardFiles()
-            }
+    /// Rebaseline on opt-in and reconnect. Never send a file copied while offline.
+    private func refreshFinderWatch() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in self?.refreshFinderWatch() }
+            return
         }
-    }
-
-    private func checkClipboardFiles() {
-        let pb = NSPasteboard.general
-        let cc = pb.changeCount
-        guard cc != lastClipChangeCount else { return }
-        lastClipChangeCount = cc
-
-        guard let objs = pb.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] else { return }
-        let paths = objs.map { $0.path }
-        guard !paths.isEmpty, paths != lastClipFiles else { return }
-        lastClipFiles = paths
-
-        let names = paths.prefix(3).map { URL(fileURLWithPath: $0).lastPathComponent }
-            + (paths.count > 3 ? ["…共\(paths.count)个"] : [])
-        log("[MWB] [文件] 检测到复制: \(names.joined(separator: ", "))")
-        sendFiles(objs)
+        finderWatch.stop()
+        guard clipboardFileEnabled, linkEstablished, !linkDead, !stopped,
+              clipboardChannel != nil, ProcessInfo.processInfo.environment["MWB_NOCLIPFILE"] == nil
+        else { return }
+        finderWatch.start { [weak self] urls in
+            guard let self, self.clipboardFileEnabled, self.linkEstablished,
+                  !self.linkDead, !self.stopped else { return }
+            self.log("[MWB] [文件] 已复制文件，准备同步")
+            self.sendFiles(urls)
+        }
     }
 
     private func sendFiles(_ urls: [URL]) {
@@ -1948,6 +1937,7 @@ public final class MWBClient {
         // 才不会再出现"刚 stop 就又给自己排了一次重连"。
         let alreadyStopped = stopped
         stopped = true
+        refreshFinderWatch()
         if !alreadyStopped {
             log("[MWB] 客户端已 stop()（终态）：不再重连、不再收包、不再持有资源")
         }
