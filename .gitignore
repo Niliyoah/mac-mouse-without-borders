@@ -1,0 +1,15 @@
+.DS_Store
+.build/
+.swiftpm/
+dist/
+*.app/
+*.zip
+*.log
+*.xcuserstate
+xcuserdata/
+__pycache__/
+.env
+.env.*
+*.p12
+*.pem
+*.key

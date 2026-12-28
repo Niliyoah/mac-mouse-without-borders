@@ -1,0 +1,56 @@
+# 无界鼠标 · macOS
+
+用 Windows 电脑上的鼠标和键盘控制 Mac。这个非官方菜单栏客户端适配 PowerToys 的 Mouse Without Borders（无界鼠标）模块，日常连接只需 Windows 设备名称和安全密钥。
+
+## 兼容范围
+
+| 环境或功能 | 验证情况 |
+| --- | --- |
+| PowerToys v0.102.3290.0 → Apple Silicon Mac | 已实机验证连接、键盘输入和鼠标操作。多条连接收到同一个事件时只执行一次，保留正常双击和按键重复。 |
+| PowerToys [v0.103.3551](https://github.com/microsoft/PowerToys/releases/tag/v0.103.3551) | 不兼容。该版本使用新的 [AuthenticatedStream 通信方式](https://github.com/microsoft/PowerToys/blob/v0.103.3551/src/modules/MouseWithoutBorders/App/Class/SocketStuff.cs)。 |
+| Mac 控制 Windows、剪贴板同步和文件传输 | 保留上游功能，未完整实机验证。 |
+
+其他 PowerToys 版本和 Intel Mac 尚未验证。上表中的实机结果来自更名前的同一套连接和键鼠处理代码。
+
+## 构建和安装
+
+需要 macOS 13 或更高版本，以及支持 Swift 6 的 Xcode 或 Command Line Tools。构建脚本使用 Swift Package Manager，默认对本机应用做临时签名。
+
+```sh
+./scripts/build.sh
+open dist
+```
+
+退出旧版，将 `dist/无界鼠标.app` 拖入「应用程序」并打开。点菜单栏的鼠标图标即可展开设置。应用没有常驻主窗口。重新构建或更换签名后，macOS 可能要求重新授权。
+
+## 第一次连接
+
+1. 在 Windows 打开 PowerToys 的「无界鼠标」，启用模块，查看设备名称和安全密钥。
+2. 在 Mac 的「基础设置」中填写这两项，点击「连接」。默认主端口为 TCP 15101，剪贴板通道默认使用 TCP 15100。
+3. 按 macOS 提示允许本地网络和辅助功能权限。若要从 Mac 反向控制 Windows，还需检查输入监控权限。修改权限后完全退出应用并重新打开。
+4. 在 Windows 的设备布局中摆好两台电脑，将指针移过相邻屏幕边缘，在 Mac 上试一次单击和键盘输入。
+
+如果设备名称解析失败，可在同一输入框填入 Windows 的局域网 IP。客户端依次尝试系统名称解析、`.local` 和 Windows 工作站名称查询。修改过默认端口时，可在高级设置中指定端口。
+
+## 隐私与排查
+
+- 仅在可信局域网内使用。设备名用于定位目标，同一密钥组的其他设备也可能连接。请检查组内所有设备。
+- 图形客户端会记住设备名称和布局，退出后需重新输入安全密钥。请勿把真实密钥写入命令行、脚本或问题报告。
+- 日志保存在 `~/Library/Logs/MWBMac/client.log`，上一次启动的日志为 `client.prev.log`。分享前请检查设备名、地址和文件路径等信息。
+- 本地捕获计数只反映 Mac 端输入。仅用 Windows 控制 Mac 时，可用实际点击和打字结果判断接收是否正常。
+
+## 回归测试
+
+额外需要 Python 3。在仓库根目录运行以下命令。
+
+```sh
+./scripts/test.sh
+```
+
+测试覆盖设备名解析、默认端口、键鼠事件去重、不同设备的同号事件、包序号回绕、主通道和剪贴板通道握手、错误密钥拒绝、键鼠数据往返及中英文翻译表。协议测试使用回环地址和随机生成的测试密钥，不会向桌面注入键鼠事件。
+
+## 来源与许可
+
+基于 [bunkmr/mac-mouse-without-borders](https://github.com/bunkmr/mac-mouse-without-borders/tree/3ce8586c5c5d81a458b934c636807aafcfa7922c) 的 Swift 客户端，保留上游图标和 [MIT 许可](LICENSE)。本仓库独立维护，主要改动包括 0.102 通信适配、设备名称连接、跨连接输入去重和本机构建脚本。
+
+协议适配参考 [Microsoft PowerToys 的 Mouse Without Borders 模块](https://github.com/microsoft/PowerToys/tree/v0.102.3290/src/modules/MouseWithoutBorders)，相关许可见 [Microsoft MIT 许可](LICENSES/PowerToys.txt)。
