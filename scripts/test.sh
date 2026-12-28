@@ -5,6 +5,8 @@ here="$PWD/Tests"
 mkdir -p .build
 tmp="$(mktemp -d "$PWD/.build/mwb102.XXXXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
+swiftc Sources/MWBMacClientApp/PairingKeychain.swift "$here/pairingTests.swift" -o "$tmp/pairingTests"
+"$tmp/pairingTests"
 swiftc Sources/MWBMacClientCore/DeviceAddress.swift "$here/addressTests.swift" -o "$tmp/addressTests"
 "$tmp/addressTests"
 swiftc Sources/MWBMacClientCore/Protocol.swift Sources/MWBMacClientCore/RemoteInputGate.swift "$here/inputTests.swift" -o "$tmp/inputTests"

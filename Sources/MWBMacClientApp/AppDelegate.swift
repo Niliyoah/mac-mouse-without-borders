@@ -11,6 +11,7 @@ import MWBMacClientCore
 
 private let UD = UserDefaults.standard
 private enum K {
+    static let remember = "rememberSecurityKey"
     static let host = "host", port = "port", name = "machineName"
     static let edge = "edge", rw = "remoteW", rh = "remoteH"
     static let filePort = "filePort", fileEnabled = "fileEnabled"
@@ -46,8 +47,8 @@ final class AppState: ObservableObject {
 
     // MARK: - 持久化配置
 
-    @Published var host: String            { didSet { UD.set(host, forKey: K.host) } }
-    @Published var portText: String        { didSet { UD.set(portText, forKey: K.port) } }
+    @Published var host: String            { didSet { UD.set(host, forKey: K.host); destinationChanged() } }
+    @Published var portText: String        { didSet { UD.set(portText, forKey: K.port); destinationChanged() } }
     @Published var securityKey: String
     @Published var machineName: String     { didSet { UD.set(machineName, forKey: K.name) } }
     // ★ 改完**必须即时下发**到正在运行的连接，否则会出「面板显示左、鼠标却还往右跨」这种
@@ -206,6 +207,120 @@ final class AppState: ObservableObject {
     private var builtPort: UInt16 = 0
     private var builtKey = ""
 
+    // MARK: - 配对密钥
+
+    private let keychain = PairingKeychain()
+    private let keychainQueue = DispatchQueue(label: "org.mwbmac.client.keychain")
+    @Published private var savedPairing: Pairing?
+    private var revealTimeout: DispatchWorkItem?
+    @Published private(set) var keyVisible = false
+    @Published private(set) var keychainBusy = false
+    @Published private(set) var keychainError: String?
+    @Published private(set) var rememberKey: Bool
+
+    private let diagnosticLaunch = ProcessInfo.processInfo.environment.keys.contains {
+        $0 == "MWB_AUTOCONNECT" || $0 == "MWB_KEY" || $0 == "MWB_RENDER_PANEL"
+            || ($0.hasPrefix("MWB_") && $0.contains("SELFTEST"))
+    }
+
+    func hideKey() {
+        revealTimeout?.cancel()
+        revealTimeout = nil
+        keyVisible = false
+    }
+
+    func toggleKeyVisibility() {
+        if keyVisible { hideKey(); return }
+        guard !securityKey.isEmpty else { return }
+        keyVisible = true
+        let timeout = DispatchWorkItem { [weak self] in self?.hideKey() }
+        revealTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: timeout)
+    }
+
+    private func matchesDestination(_ pairing: Pairing) -> Bool {
+        pairing.matches(host: DeviceAddress.normalized(host), port: DeviceAddress.port(portText))
+    }
+
+    var currentKeySaved: Bool {
+        guard let savedPairing, matchesDestination(savedPairing) else { return false }
+        return securityKey.trimmingCharacters(in: .whitespacesAndNewlines) == savedPairing.key
+    }
+
+    private func destinationChanged() {
+        guard let savedPairing, !matchesDestination(savedPairing),
+              securityKey == savedPairing.key else { return }
+        hideKey()
+        securityKey = ""
+    }
+
+    // All state transitions happen on the main queue. A keychain prompt must
+    // never block the menu bar, input handling or the network watchdog.
+    private func performKeychain<T>(_ work: @escaping (PairingKeychain) throws -> T,
+                                    failure: String, success: @escaping (AppState, T) -> Void) {
+        guard !diagnosticLaunch, !keychainBusy else { return }
+        keychainBusy = true
+        keychainError = nil
+        keychainQueue.async { [weak self, keychain] in
+            let result = Result { try work(keychain) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.keychainBusy = false
+                switch result {
+                case .success(let value): success(self, value)
+                case .failure: self.keychainError = failure
+                }
+            }
+        }
+    }
+
+    func restorePairingAtLaunch() {
+        guard rememberKey else { return }
+        let generation = connectGeneration
+        performKeychain({ try $0.read() }, failure: L("无法读取钥匙串，请手动输入密钥。")) { state, pairing in
+            guard let pairing, state.rememberKey, state.connectGeneration == generation,
+                  state.securityKey.isEmpty else { return }
+            let action = pairing.launchAction(host: DeviceAddress.normalized(state.host),
+                                              port: DeviceAddress.port(state.portText),
+                                              autoConnect: state.autoConnect)
+            guard action != .ignore else { return }
+            state.savedPairing = pairing
+            state.securityKey = pairing.key
+            if action == .connect { state.connect() }
+        }
+    }
+
+    func setRememberKey(_ enabled: Bool) {
+        guard !diagnosticLaunch, !keychainBusy, enabled != rememberKey else { return }
+        if enabled {
+            rememberKey = true
+            UD.set(true, forKey: K.remember)
+            saveVerifiedPairing()
+        } else {
+            autoConnect = false
+            hideKey()
+            performKeychain({ try $0.remove() }, failure: L("未能删除钥匙串中的密钥，请重试。")) { state, _ in
+                if state.currentKeySaved { state.securityKey = "" }
+                state.savedPairing = nil
+                state.rememberKey = false
+                UD.set(false, forKey: K.remember)
+            }
+        }
+    }
+
+    /// Only the active outbound connection can verify a key. A running client
+    /// may still be waiting for the peer or retrying a failed handshake.
+    private func saveVerifiedPairing() {
+        guard rememberKey, !currentKeySaved else { return }
+        let pairing = Pairing(host: builtHost, port: builtPort, key: builtKey)
+        guard pairing.canSave(verified: connected && client?.linkEstablished == true,
+                              host: DeviceAddress.normalized(host), port: DeviceAddress.port(portText),
+                              key: securityKey.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
+        performKeychain({ try $0.save(pairing) }, failure: L("已连接，但密钥保存失败。请检查钥匙串权限。")) { state, _ in
+            state.savedPairing = pairing
+        }
+    }
+
     init() {
         // ★★ 第一件事：忽略 SIGPIPE。
         //   【2026-09-23 事故】上一轮把 I/O 从 CFStream 换成裸 fd 后，丢掉了 CFStream 内建的
@@ -228,7 +343,7 @@ final class AppState: ObservableObject {
         }
         self.host         = UD.string(forKey: K.host) ?? ""
         self.portText     = UD.string(forKey: K.port) ?? "15101"
-        self.securityKey  = ""  // The app never persists the pairing key.
+        self.securityKey  = ""
         self.machineName  = UD.string(forKey: K.name) ?? localName()
         self.edge         = SwitchEdge(rawValue: UD.string(forKey: K.edge) ?? "right") ?? .right
         self.remoteW      = UD.string(forKey: K.rw) ?? "1920"
@@ -241,7 +356,9 @@ final class AppState: ObservableObject {
         self.filePortText = UD.string(forKey: K.filePort) ?? ""
         self.dropDockEnabled      = UD.object(forKey: K.dock) == nil ? true : UD.bool(forKey: K.dock)
         self.clipboardFileEnabled = UD.object(forKey: K.clipFile) == nil ? true : UD.bool(forKey: K.clipFile)
-        self.autoConnect = false
+        let remember = UD.bool(forKey: K.remember)
+        self.rememberKey = remember
+        self.autoConnect = remember && UD.bool(forKey: K.auto)
         self.proportionalMapping = UD.object(forKey: K.proportional) == nil
             ? true : UD.bool(forKey: K.proportional)
         self.slotText = UD.string(forKey: K.slot) ?? "auto"
@@ -532,6 +649,8 @@ final class AppState: ObservableObject {
     // MARK: - 连接控制
 
     func connect() {
+        hideKey()
+        guard !keychainBusy else { return }
         let host = DeviceAddress.normalized(self.host)
         let securityKey = self.securityKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !host.isEmpty, !securityKey.isEmpty else {
@@ -647,6 +766,7 @@ final class AppState: ObservableObject {
         // 这里只负责把状态反映到面板上（否则用户会以为"鼠标卡在 Windows 里"）。
         c.onLinkDown = { [weak self] reason in
             DispatchQueue.main.async {
+                guard self?.connectGeneration == generation else { return }
                 self?.connected = false
                 self?.controllingRemote = false
                 self?.statusText = reason
@@ -655,7 +775,9 @@ final class AppState: ObservableObject {
         }
         c.onLinkUp = { [weak self] in
             DispatchQueue.main.async {
+                guard self?.connectGeneration == generation else { return }
                 self?.connected = true
+                self?.saveVerifiedPairing()
                 self?.nameLookupFailed = false
                 self?.statusText = L("已重新连接")
                 self?.appendLog("[GUI] 链路已恢复")
@@ -696,6 +818,7 @@ final class AppState: ObservableObject {
                     self.startHealthPolling()
                     self.matrix = c.matrix.snapshot()
                     if c.linkEstablished {
+                        self.saveVerifiedPairing()
                         self.statusText = LF("已连接 %@", self.peerName)
                         self.appendLog("[GUI] 连接成功")
                     } else {
@@ -734,6 +857,8 @@ final class AppState: ObservableObject {
     }
 
     func disconnect() {
+        hideKey()
+        builtKey = ""
         pollTimer?.invalidate(); pollTimer = nil
         // 作废在飞的连接请求：否则它跑完 run() 后会把 client 又装回来
         //（用户点了「断开」，界面却自己连上，且多留一个实例）。
@@ -1001,20 +1126,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.state.axTrusted = AXIsProcessTrusted()
         }
 
-        // 自检/快照模式下不自动连接 —— 避免连接状态干扰自检判定。
-        // 例外：MWB_CURSOR_SELFTEST=send 需要**真的连上**才能复现"边发包边控制"的负载，
-        // 所以那种情况下要放行 autoConnect。
-        let cursorSelftestRaw = ProcessInfo.processInfo.environment["MWB_CURSOR_SELFTEST"]?.lowercased() ?? ""
-        let cursorSelftestWantsConnection = cursorSelftestRaw.contains("send")
-        let debugMode = (ProcessInfo.processInfo.environment["MWB_CURSOR_SELFTEST"] != nil
-                            && !cursorSelftestWantsConnection)
-            || ProcessInfo.processInfo.environment["MWB_SWITCH_SELFTEST"] != nil
-            || ProcessInfo.processInfo.environment["MWB_RENDER_PANEL"] != nil
-        if state.autoConnect && !debugMode {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                self?.state.connect()
-            }
-        }
+        // Diagnostic launches use only explicitly supplied test credentials.
+        state.restorePairingAtLaunch()
 
         // 协议自测：MWB_AUTOCONNECT=host:port（可配 MWB_KEY=<配对码>）启动即自动连接。
         //
@@ -1300,6 +1413,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     ///     界面会永远停在「正在捕获…」，监听器还一直挂着；
     ///   · 鼠标捕获会**吞掉**下一次鼠标点击 —— 面板已经收起还挂着，用户点别处会莫名没反应。
     /// 收起就清干净，保证"没在配置时"的行为与往常完全一致。
+    func popoverWillClose(_ notification: Notification) {
+        state.hideKey()
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        state.hideKey()
+    }
+
     func popoverDidClose(_ notification: Notification) {
         KeyCaptureEngine.shared.cancel()
         state.cancelMouseButtonCapture()

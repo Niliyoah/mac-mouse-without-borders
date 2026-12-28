@@ -173,7 +173,7 @@ struct ContentView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(state.connected ? .red : .accentColor)
-            .disabled(state.connecting)
+            .disabled(state.connecting || state.keychainBusy)
 
             Button { state.quit() } label: {
                 Image(systemName: "power").font(.caption)
@@ -207,6 +207,7 @@ struct ContentView: View {
     private func tabButton(_ t: PanelTab) -> some View {
         let on = (activeTab == t)
         return Button {
+            state.hideKey()
             activeTab = t
         } label: {
             Text(t.title)
@@ -581,10 +582,41 @@ struct ContentView: View {
                         .accessibilityLabel(L("设备名称"))
                 }
                 row(L("安全密钥")) {
-                    SecureField(L("粘贴无界鼠标的安全密钥"), text: $state.securityKey)
-                        .textFieldStyle(.roundedBorder)
-                        .accessibilityLabel(L("安全密钥"))
-                        .onSubmit { if !state.connected && !state.connecting { state.connect() } }
+                    Group {
+                        if state.keyVisible {
+                            TextField(L("粘贴无界鼠标的安全密钥"), text: $state.securityKey)
+                                .disableAutocorrection(true)
+                                .font(.system(.body, design: .monospaced))
+                        } else {
+                            SecureField(L("粘贴无界鼠标的安全密钥"), text: $state.securityKey)
+                        }
+                    }
+                    .textFieldStyle(.roundedBorder)
+                    .privacySensitive()
+                    .accessibilityLabel(L("安全密钥"))
+                    .onSubmit { if !state.connected && !state.connecting { state.connect() } }
+                    Button { state.toggleKeyVisibility() } label: {
+                        Image(systemName: state.keyVisible ? "eye.slash" : "eye")
+                            .frame(width: 22, height: 22).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(state.securityKey.isEmpty)
+                    .help(state.keyVisible ? L("隐藏密钥") : L("查看密钥"))
+                    .accessibilityLabel(state.keyVisible ? L("隐藏密钥") : L("查看密钥"))
+                }
+                ToggleRow(title: L("记住安全密钥"), isOn: Binding(
+                    get: { state.rememberKey }, set: { state.setRememberKey($0) }))
+                    .disabled(state.keychainBusy)
+                    .help(L("关闭后会从本机钥匙串删除密钥。"))
+                ToggleRow(title: L("启动后自动连接"), isOn: $state.autoConnect)
+                    .disabled(!state.rememberKey || state.keychainBusy)
+                if let error = state.keychainError {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if state.rememberKey {
+                    Hint(state.keychainBusy ? L("正在访问钥匙串…") :
+                         (state.currentKeySaved ? L("安全密钥已存入本机钥匙串。") : L("连接成功后，将密钥存入本机钥匙串。")))
                 }
                 if state.nameLookupFailed && !state.connected {
                     Label(L("未找到设备。请核对名称和网络，也可在设备名称栏输入 IP 地址。"), systemImage: "exclamationmark.triangle")
@@ -899,7 +931,7 @@ struct ContentView: View {
                  ? L("协议原生做法：跨过本机整个屏幕宽 = 跨过 Windows 整个屏幕宽，与对端分辨率无关。")
                  : L("按对端像素 1:1：填错会让 Windows 光标明显偏快/偏慢。"))
 
-            Text(L("PowerToys 0.102.3290 · 安全密钥仅保留至退出"))
+            Text("PowerToys 0.102.3290").font(.caption).foregroundStyle(.secondary)
         }
     }
 
