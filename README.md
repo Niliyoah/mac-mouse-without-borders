@@ -14,14 +14,25 @@
 
 ## 构建和安装
 
-需要 macOS 13 或更高版本，以及支持 Swift 6 的 Xcode 或 Command Line Tools。构建脚本使用 Swift Package Manager，默认对本机应用做临时签名。
+需要 macOS 13 或更高版本、支持 Swift 6 的 Xcode 或 Command Line Tools，以及可用的 Apple Development 签名身份。建议在本机长期使用同一张证书。
+
+首次在本地 Git 仓库构建时运行以下命令。
 
 ```sh
+./scripts/configure-signing.sh
 ./scripts/build.sh
 open dist
 ```
 
-退出旧版，将 `dist/无界鼠标.app` 拖入「应用程序」并打开。点菜单栏的鼠标图标即可展开设置。应用没有常驻主窗口。重新构建或更换签名后，macOS 可能要求重新授权。
+退出旧版，将 `dist/无界鼠标.app` 拖入「应用程序」并打开。点菜单栏的鼠标图标即可展开设置。应用没有常驻主窗口。
+
+### 固定本机签名
+
+- 配置脚本仅在有唯一有效的 Apple Development 身份时自动选用。若有多个身份，运行 `security find-identity -v -p codesigning` 查看列表，再运行 `./scripts/configure-signing.sh <证书指纹>` 指定完整的 40 位指纹。
+- 指纹保存在当前仓库的本地 Git 配置 `mwb.signingIdentity` 中，私钥由 macOS 钥匙串管理。后续更新直接运行 `./scripts/build.sh`。重新克隆仓库后需要再次配置。
+- 构建脚本会检查证书可用性，签名后验证证书和应用标识符。证书不可用或配置冲突时，构建会停止。证书续期后请先核对新证书再重新配置。
+- 从临时签名切换到开发者签名时，macOS 可能再次请求辅助功能、输入监控或钥匙串访问授权。后续版本保持签名身份与应用标识符一致，有助于系统沿用授权。
+- 在没有配置固定身份的副本中，仍可通过 `SIGN_IDENTITY=- ./scripts/build.sh` 临时试用。临时签名可能导致后续更新反复请求授权，不建议用于日常安装。
 
 ## 第一次连接
 
