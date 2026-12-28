@@ -15,17 +15,9 @@
 //
 // ---------------------------------------------------------------- 线格式
 //
-// 1) 握手（ShakeHand，**双方对称、都是先发后收**）：
-//      发：32 字节流头 → 16 字节随机块（预热 CBC 链）→ 64 字节头包
-//      收：32 字节流头 → 16 字节预热块 → 64 字节头包
-//    头包 = DATA 结构，Type 取 Clipboard(69) 或 ClipboardPush(79)，
-//    offset 16 = PostAction，offset 32..63 = MachineName。
-//
-//    谁发哪个类型决定谁推数据：
-//      **数据持有方发 ClipboardPush(79)；请求方发 Clipboard(69)。**
-//    交换之后，每一边看「对端发的是哪个」：
-//      对端发 Clipboard(69)   → 本端负责【发送】数据
-//      对端发 ClipboardPush(79) → 本端负责【接收】数据
+// 1) 连接与主通道复用协议策略。旧协议交换 CBC 预热块，新协议使用独立的认证记录。
+//    双方交换不含主通道校验戳的 64 字节 DATA。新协议由客户端的请求决定发送方向。
+//    新协议接收方先结束写入，发送方在载荷结尾也必须写入认证结束标记。
 //
 // 2) 数据帧（SendClipboardData）：**没有额外长度前缀**，靠一个 1024 字节定长头描述：
 //      头 = UTF-16LE("{字节数}*{路径}")，其余补 0，**固定 1024 字节**
@@ -38,11 +30,7 @@
 // 3) 落点：PostAction = Desktop(1) 时，Windows 把文件存到
 //      %USERPROFILE%\Desktop\MouseWithoutBorders\<文件名>  然后打开该文件夹。
 //
-// 4) 收尾：发完直接关 socket（PowerToys 用 s.Close(10)）。接收端读到 0 字节即结束，
-//    并按头里的字节数校验完整性。
-//
-// ------------------------------------------------------- 加密（复用主通道同一套）
-// PowerToys v0.102.3290 uses a separate 32-byte header for each direction.
+// 4) 先接收到临时文件，新协议校验认证结束标记后再发布。
 
 import Foundation
 import AppKit
@@ -185,6 +173,8 @@ public final class MWBClipboardChannel {
     /// 本机机器 ID（必须与主通道注册到 Windows 机器矩阵里的那个 ID 一致，
     /// 否则 Windows 的 ShakeHand 会在 `ResolveID(name) == package.Src` 这一步拒绝我们）。
     public var myID: UInt32
+    private var protocols = ProtocolRegistry()
+    private var requireMainPeer = false
     /// 从主通道自校准学到的 16 位魔数。剪贴板通道头包同样带上，保持一致。
     public var magic: UInt16 = 0x3555
     /// 剪贴板通道端口 = TcpPort（主通道是 TcpPort + 1）。
@@ -211,7 +201,12 @@ public final class MWBClipboardChannel {
     private var acceptThread: Thread?
     private var running = false
 
-    public init(port: UInt16, securityKey: String, machineName: String, myID: UInt32) {
+    public init(port: UInt16, securityKey: String, machineName: String, myID: UInt32,
+                linkedTo connection: MWBConnection? = nil) {
+        if let connection {
+            protocols = connection.protocols
+            requireMainPeer = true
+        }
         self.port = port
         self.securityKey = securityKey
         self.machineName = machineName
@@ -222,8 +217,10 @@ public final class MWBClipboardChannel {
 
     // MARK: - 监听（Windows 主动来拉时要连到我们 15100）
 
+    public private(set) var listeningPort: UInt16?
+
     @discardableResult
-    public func startListener() -> Bool {
+    public func startListener(loopbackOnly: Bool = false) -> Bool {
         guard listenFD < 0 else { return true }
 
         let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
@@ -241,7 +238,7 @@ public final class MWBClipboardChannel {
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = UInt16(port).bigEndian
-        addr.sin_addr.s_addr = INADDR_ANY.bigEndian
+        addr.sin_addr.s_addr = loopbackOnly ? inet_addr("127.0.0.1") : INADDR_ANY.bigEndian
 
         let bindRes = withUnsafePointer(to: &addr) { ptr -> Int32 in
             ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sp in
@@ -259,9 +256,15 @@ public final class MWBClipboardChannel {
             return false
         }
 
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let result = withUnsafeMutablePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) }
+        }
+        guard result == 0 else { Darwin.close(fd); return false }
+        listeningPort = UInt16(bigEndian: addr.sin_port)
         listenFD = fd
         running = true
-        log("[剪贴板] 已在 \(port) 端口监听（MWB 原生剪贴板/文件通道，主通道是 \(port + 1)）")
+        log("[剪贴板] 已在 \(listeningPort ?? port) 端口监听（MWB 原生剪贴板/文件通道）")
 
         acceptThread = Thread { [weak self] in self?.acceptLoop() }
         acceptThread?.name = "MWBClipboardListener"
@@ -293,7 +296,7 @@ public final class MWBClipboardChannel {
         log("[剪贴板] 对端连入（\(hostOf(fd))），开始 ShakeHand…")
 
         let session: Session
-        switch shakeHand(fd: fd, weAreDataHolder: true, post: .desktop) {
+        switch shakeHand(fd: fd, weAreDataHolder: true, post: .desktop, client: false) {
         case .success(let s): session = s
         case .failure(let e):
             log("[剪贴板] ✗ \(e.localizedDescription)")
@@ -308,7 +311,7 @@ public final class MWBClipboardChannel {
             // （Windows 拖放投放时这么标）；其余取值说明推的是剪贴板内容 —— 图片按剪贴板收。
             let origin: PayloadOrigin = (session.peerPostAction == MWBPostAction.desktop.rawValue)
                 ? .dragDrop : .clipboardAnnounce
-            switch receiveData(fd: fd, dec: session.dec, postAction: session.peerPostAction,
+            switch receiveData(fd: fd, dec: session.stream, postAction: session.peerPostAction,
                                origin: origin) {
             case .success(let payload): onPayloadReceived?(payload)
             case .failure(let e):       log("[剪贴板] ✗ 接收失败: \(e.localizedDescription)")
@@ -317,12 +320,12 @@ public final class MWBClipboardChannel {
             // 对端发的是 Clipboard(69) → 它在向我们要数据，我们推给它。
             // 优先级：暂存文件（拖放）> 待发送的大剪贴板载荷（图片/文本 > 1MB）。
             if let file = stagedFile {
-                switch sendDraggedFile(fd: fd, enc: session.enc, file: file) {
+                switch sendDraggedFile(fd: fd, enc: session.stream, file: file) {
                 case .success(let n): log("[剪贴板] ✓ 已推送 \(file.lastPathComponent)（\(fmtBytes(n))）→ 对端将存到 桌面\\MouseWithoutBorders\\")
                 case .failure(let e): log("[剪贴板] ✗ 推送失败: \(e.localizedDescription)")
                 }
             } else if let payload = pendingClipboardPayload {
-                switch sendClipboardPayload(fd: fd, enc: session.enc, payload: payload) {
+                switch sendClipboardPayload(fd: fd, enc: session.stream, payload: payload) {
                 case .success(let n):
                     log("[剪贴板] ✓ 对端拉取：已推送剪贴板载荷（\(payloadWiredName(payload))，\(fmtBytes(n))）")
                     pendingClipboardPayload = nil
@@ -354,7 +357,7 @@ public final class MWBClipboardChannel {
         case .failure(let e): return .failure(e)
         }
         // 与 pushStagedFile 同理：对端回 Push 也可能表示「它接收」，这里不判角色、直接推。
-        let r = sendClipboardPayload(fd: fd, enc: session.enc, payload: payload)
+        let r = sendClipboardPayload(fd: fd, enc: session.stream, payload: payload)
         if case .success = r { pendingClipboardPayload = nil }
         return r
     }
@@ -398,11 +401,12 @@ public final class MWBClipboardChannel {
         // 顺带一个重要收益：`postAction` 取自**我们**发的头包
         // （`ShakeHand` 里 `postAction = package.PostAction`），所以我们把 PostAction 设成
         // Desktop(1)，对端就会按 desktop 分支落到 `桌面\MouseWithoutBorders\` 并打开该文件夹。
-        return sendDraggedFile(fd: fd, enc: session.enc, file: file)
+        return sendDraggedFile(fd: fd, enc: session.stream, file: file)
     }
 
     public func stop() {
         running = false
+        listeningPort = nil
         if listenFD >= 0 { Darwin.close(listenFD); listenFD = -1 }
     }
 
@@ -430,7 +434,7 @@ public final class MWBClipboardChannel {
             // 对端也发了 Clipboard(69) —— 双方都以为自己是请求方，协议上不该出现
             return .failure(.rejected("对端未接管推送角色（双方角色冲突）"))
         }
-        return receiveData(fd: fd, dec: session.dec, postAction: postAction.rawValue, origin: origin)
+        return receiveData(fd: fd, dec: session.stream, postAction: postAction.rawValue, origin: origin)
     }
 
     /// 只要文件的旧接口（拖放路径专用）。对端推来的是剪贴板内容时判为失败。
@@ -446,92 +450,64 @@ public final class MWBClipboardChannel {
     // MARK: - 握手
 
     private struct Session {
-        let enc: CBCContext
-        let dec: CBCContext
+        let stream: WireStream
         let peerIsPusher: Bool
         let peerName: String
         let peerPostAction: UInt32
     }
 
-    /// 与 PowerToys `Clipboard.ShakeHand` 逐句对齐：**先发预热块 + 头包，再收预热块 + 头包**。
-    /// 顺序不能颠倒 —— 双方都是先发后收，所以不会互相等死。
-    private func shakeHand(fd: Int32, weAreDataHolder: Bool, post: MWBPostAction) -> Result<Session, MWBClipboardError> {
-        let header: [UInt8]
-        let enc: CBCContext
+    private func shakeHand(fd: Int32, weAreDataHolder: Bool, post: MWBPostAction,
+                           client: Bool = true) -> Result<Session, MWBClipboardError> {
+        func read(_ count: Int) throws -> [UInt8] { try readAll(fd, count).get() }
+        func write(_ data: [UInt8]) throws {
+            if let error = writeAll(fd, data) { throw error }
+        }
         do {
-            header = try MWBCrypto.newHeader()
-            enc = try MWBCrypto.stream(securityKey: securityKey, header: header)
-        } catch { return .failure(.handshakeFailed("无法初始化发送流")) }
-        if let err = writeAll(fd, header) { return .failure(err) }
-
-        // ① 16 字节预热块（先推进我方 CBC 链）
-        let dummy = MWBCrypto.randomBytes(16)
-        switch enc.encrypt(dummy) {
-        case .failure(let e): return .failure(.ioFailed("预热块加密失败 \(e)"))
-        case .success(let ct):
-            if let err = writeAll(fd, ct) { return .failure(err) }
+            let stream = try WireStream.open(prefix: read(4), mode: protocols.mode,
+                                             previous: protocols.previous(hostOf(fd)),
+                                             client: client, clipboard: true, key: securityKey,
+                                             read: read, write: write)
+            let modern = stream.mode == .authenticated
+            let push = weAreDataHolder && (client || !modern)
+            var hdr = DataPacket(type: push ? .clipboardPush : .clipboard, src: myID, des: 0)
+            hdr.postAction = post.rawValue
+            hdr.machineName = machineName
+            try write(stream.seal(hdr.serialize()))
+            let bytes = try stream.readExactly(64, read: read)
+            guard let peer = DataPacket.parse(bytes), peer.type == .clipboard || peer.type == .clipboardPush
+                else { throw WireError.invalidHello }
+            var peerSends = peer.type == .clipboardPush
+            if modern {
+                guard bytes[1...3].allSatisfy({ $0 == 0 }), !client || !peerSends,
+                      peer.src != 0, peer.src != 255, peer.src != myID, !peer.machineName.isEmpty,
+                      requireMainPeer, protocols.hasPeer(id: peer.src, name: peer.machineName, mode: .authenticated)
+                    else { throw WireError.invalidIdentity }
+                if client { peerSends = !weAreDataHolder }
+                if peerSends { try stream.finishWriting(write: write) }
+                else { try stream.requireEnd(read: read) }
+            } else if protocols.mode == .automatic, protocols.previous(peer.machineName) == .authenticated {
+                throw WireError.downgrade
+            }
+            return .success(Session(stream: stream, peerIsPusher: peerSends,
+                                    peerName: peer.machineName, peerPostAction: peer.postAction))
+        } catch {
+            return .failure(.handshakeFailed("请检查主连接、通信协议和安全密钥"))
         }
-
-        // ② 64 字节头包：数据持有方发 ClipboardPush(79)，请求方发 Clipboard(69)
-        var hdr = DataPacket(type: weAreDataHolder ? .clipboardPush : .clipboard, src: myID, des: 0)
-        hdr.postAction = post.rawValue
-        hdr.machineName = machineName
-        // ★★ 头包**绝不能盖魔数/校验和章**（byte1..3 必须保持 0）★★
-        //
-        // PowerToys 的 `Clipboard.ShakeHand` 是直接 `enStream.Write(package.Bytes, 0, 64)`，
-        // 绕过了 `TcpSendData`（盖章只发生在 TcpSendData 里），所以线路上 byte1..3 = 0。
-        // 而接收端 `DATA.Type` 是 **4 字节**（`enum PackageType` 默认底层 int，显式布局在 offset 0），
-        // 于是 `package.Type` = bytes[0] | bytes[1]<<8 | bytes[2]<<16 | bytes[3]<<24。
-        // 一旦我们盖上章，Type 就变成 79|checksum<<8|magic<<16 这种巨值，
-        // `package.Type is Clipboard or ClipboardPush` 判定失败 →
-        // "Unexpected package type" → handShaken=false → 对端直接 close。
-        //
-        // 实测代价：不修这条时，剪贴板通道永远握手失败；且小文件推送会因写进内核缓冲而**假性成功**，
-        // 只有 >= 几十 KB 才会以 EPIPE(errno=32) 暴露。
-        // 注意：主通道仍然**必须**盖章 —— 那边走 TcpSendData/TcpReceiveData，
-        // 对端会 `ProcessReceivedDataEx` 校验 magic/checksum 并清零 byte1..3。
-        let hdrBuf = hdr.serialize()
-        switch enc.encrypt(hdrBuf) {
-        case .failure(let e): return .failure(.ioFailed("头包加密失败 \(e)"))
-        case .success(let ct):
-            if let err = writeAll(fd, ct) { return .failure(err) }
-        }
-
-        let dec: CBCContext
-        do {
-            let peerHeader = try readAll(fd, MWBCrypto.headerSize).get()
-            dec = try MWBCrypto.stream(securityKey: securityKey, header: peerHeader)
-            _ = try dec.decrypt(try readAll(fd, 16).get()).get()
-        } catch { return .failure(.handshakeFailed("无法初始化接收流")) }
-
-        // ④ 读对端头包
-        let peerRaw: [UInt8]
-        switch readAll(fd, 64) {
-        case .failure(let e): return .failure(.handshakeFailed(e.localizedDescription))
-        case .success(let b): peerRaw = b
-        }
-        guard case .success(let plain) = dec.decrypt(peerRaw) else {
-            return .failure(.handshakeFailed("对端头包解密失败（加密参数不匹配）"))
-        }
-        guard let p = DataPacket.parse(plain) else {
-            return .failure(.handshakeFailed("对端头包无法解析"))
-        }
-        guard p.type == .clipboard || p.type == .clipboardPush else {
-            return .failure(.handshakeFailed("对端头包类型异常: \(p.type)"))
-        }
-
-        // 对端发 ClipboardPush(79) → 它要推数据给我们；发 Clipboard(69) → 它在等我们推。
-        let peerIsPusher = (p.type == .clipboardPush)
-        return .success(Session(enc: enc, dec: dec,
-                                peerIsPusher: peerIsPusher,
-                                peerName: p.machineName.isEmpty ? "unknown" : p.machineName,
-                                peerPostAction: p.postAction))
     }
 
-    // MARK: - 发送数据（SendClipboardData）
+    private func sendBytes(_ bytes: [UInt8], fd: Int32, stream: WireStream) -> MWBClipboardError? {
+        do { return writeAll(fd, try stream.seal(bytes)) }
+        catch { return .ioFailed("数据加密失败") }
+    }
 
-    /// 1024 字节 UTF-16LE 定长头 + 文件原始字节。
-    private func sendDraggedFile(fd: Int32, enc: CBCContext, file: URL) -> Result<Int64, MWBClipboardError> {
+    private func finish(_ fd: Int32, _ stream: WireStream) -> MWBClipboardError? {
+        do {
+            try stream.finishWriting { if let error = self.writeAll(fd, $0) { throw error } }
+            return nil
+        } catch { return .ioFailed("无法发送传输结束标记") }
+    }
+
+    private func sendDraggedFile(fd: Int32, enc: WireStream, file: URL) -> Result<Int64, MWBClipboardError> {
         let size: Int64
         switch sendDataHeader(fd: fd, enc: enc, file: file) {
         case .failure(let e): return .failure(e)
@@ -550,24 +526,17 @@ public final class MWBClipboardChannel {
         while true {
             let data = fh.readData(ofLength: chunk)
             if data.isEmpty { break }
-            var bytes = [UInt8](data)
-            if bytes.count % MWBCrypto.blockSize != 0 {
-                let pad = MWBCrypto.blockSize - (bytes.count % MWBCrypto.blockSize)
-                bytes.append(contentsOf: [UInt8](repeating: 0, count: pad))
-            }
-            switch enc.encrypt(bytes) {
-            case .failure(let e): return .failure(.ioFailed("数据加密失败 \(e)"))
-            case .success(let ct):
-                if let err = writeAll(fd, ct) { return .failure(err) }
-            }
+            if let error = sendBytes(Array(data), fd: fd, stream: enc) { return .failure(error) }
             sent += Int64(data.count)
         }
+        guard size == sent else { return .failure(.ioFailed("传输期间文件大小发生变化")) }
+        if let error = finish(fd, enc) { return .failure(error) }
         return .success(sent)
     }
 
     /// 只发 1024 字节定长数据头，不发文件内容。返回声明的字节数。
     /// 拆出来是为了诊断：单独发头之后可以 poll 一下，看对端是「接受后在等数据」还是「直接关连接拒绝」。
-    private func sendDataHeader(fd: Int32, enc: CBCContext, file: URL,
+    private func sendDataHeader(fd: Int32, enc: WireStream, file: URL,
                                 overrideHeader: String? = nil) -> Result<Int64, MWBClipboardError> {
         let attrs = try? FileManager.default.attributesOfItem(atPath: file.path)
         guard let size = (attrs?[.size] as? NSNumber)?.int64Value else {
@@ -584,11 +553,7 @@ public final class MWBClipboardChannel {
             hbuf[i + 1] = UInt8((u >> 8) & 0xFF)
             i += 2
         }
-        switch enc.encrypt(hbuf) {
-        case .failure(let e): return .failure(.ioFailed("头加密失败 \(e)"))
-        case .success(let ct):
-            if let err = writeAll(fd, ct) { return .failure(err) }
-        }
+        if let error = sendBytes(hbuf, fd: fd, stream: enc) { return .failure(error) }
         return .success(size)
     }
 
@@ -619,7 +584,7 @@ public final class MWBClipboardChannel {
         out += "① ShakeHand: 对端=\(session.peerName) 对端要求推送=\(session.peerIsPusher) 对端PostAction=\(session.peerPostAction)\n"
 
         // ② 发头。malformedHeader=true 时头里 size 字段是 "notanumber"
-        switch sendDataHeader(fd: fd, enc: session.enc, file: file,
+        switch sendDataHeader(fd: fd, enc: session.stream, file: file,
                               overrideHeader: malformedHeader ? "notanumber*\(file.path)" : nil) {
         case .failure(let e): return out + "✗ 发头失败: \(e.localizedDescription)"
         case .success(let n):
@@ -653,17 +618,13 @@ public final class MWBClipboardChannel {
     ///   `text`   → 剪贴板文本，收进内存（DEFLATE 压缩的打包串）
     ///   图片类文件 + `origin == .clipboardAnnounce` → 同样收进内存（写剪贴板，**不落盘**）
     ///   其余     → 文件，落盘到 `桌面/MouseWithoutBorders/`
-    private func receiveData(fd: Int32, dec: CBCContext, postAction: UInt32,
+    private func receiveData(fd: Int32, dec: WireStream, postAction: UInt32,
                              origin: PayloadOrigin)
         -> Result<MWBClipboardPayload, MWBClipboardError> {
         // ① 1024 字节头
-        let headRaw: [UInt8]
-        switch readAll(fd, 1024) {
-        case .failure(let e): return .failure(e)
-        case .success(let b): headRaw = b
-        }
-        guard case .success(let plain) = dec.decrypt(headRaw) else {
-            return .failure(.ioFailed("头解密失败"))
+        func read(_ count: Int) throws -> [UInt8] { try readAll(fd, count).get() }
+        guard let plain = try? dec.readExactly(1024, read: read) else {
+            return .failure(.ioFailed("读取传输头失败"))
         }
         var units: [UInt16] = []
         var j = 0
@@ -675,7 +636,7 @@ public final class MWBClipboardChannel {
         }
         let header = String(decoding: units, as: UTF16.self)
         let parts = header.split(separator: "*", maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2, let size = Int64(parts[0]) else {
+        guard parts.count == 2, let size = Int64(parts[0]), size >= 0 else {
             return .failure(.ioFailed("头格式异常: \(header.prefix(80))"))
         }
         let remotePath = String(parts[1])
@@ -690,8 +651,13 @@ public final class MWBClipboardChannel {
         }
         let toMemory = cls.goesToClipboard
 
+        if toMemory && size > 100 * 1024 * 1024 { return .failure(.rejected("剪贴板内容过大")) }
         let out: FileHandle?
         let dest: URL?
+        var temporary: URL?
+        defer {
+            if let temporary { try? FileManager.default.removeItem(at: temporary) }
+        }
         if toMemory {
             let kind = (cls == .imageWire) ? "图片" : ((cls == .textWire) ? "文本" : "图片（以文件形式到达）")
             log("[剪贴板] 对端来剪贴板\(kind)：\(fmtBytes(size))"
@@ -702,9 +668,13 @@ public final class MWBClipboardChannel {
             log("[剪贴板] 对端来文件：\(baseName)（\(fmtBytes(size))）"
                 + (baseName == remotePath ? "" : "  原始路径=\(remotePath)"))
             // 落点：桌面\MouseWithoutBorders\（与 Windows 端 postAction=desktop 的习惯对齐）
-            guard let d = Self.prepareIncomingFileURL(baseName: baseName),
-                  FileManager.default.createFile(atPath: d.path, contents: nil),
-                  let fh = FileHandle(forWritingAtPath: d.path) else {
+            guard let d = Self.prepareIncomingFileURL(baseName: baseName) else {
+                return .failure(.ioFailed("无法创建接收目录"))
+            }
+            let part = d.deletingLastPathComponent().appendingPathComponent(".mwb-" + UUID().uuidString)
+            temporary = part
+            guard FileManager.default.createFile(atPath: part.path, contents: nil),
+                  let fh = FileHandle(forWritingAtPath: part.path) else {
                 return .failure(.ioFailed("无法在桌面创建 \(baseName)"))
             }
             dest = d
@@ -718,24 +688,20 @@ public final class MWBClipboardChannel {
         var remaining = size
         while remaining > 0 {
             let want = Int(min(Int64(64 * 1024), remaining))
-            let aligned = (want + 15) / 16 * 16
-            let raw: [UInt8]
-            switch readAll(fd, aligned) {
-            case .failure(let e): return .failure(e)
-            case .success(let b): raw = b
-            }
-            guard case .success(let pt) = dec.decrypt(raw) else {
-                return .failure(.ioFailed("数据解密失败"))
-            }
-            let take = Int(min(Int64(pt.count), remaining))
-            if toMemory {
-                buf.append(contentsOf: pt[0..<take])
-            } else {
-                out?.write(Data(pt[0..<take]))
-            }
-            remaining -= Int64(take)
+            do {
+                let bytes = try dec.readExactly(want, read: read)
+                if toMemory { buf.append(contentsOf: bytes) }
+                else { try out?.write(contentsOf: Data(bytes)) }
+            } catch { return .failure(.ioFailed("内容不完整或写入失败")) }
+            remaining -= Int64(want)
         }
-
+        do {
+            try dec.requireEnd(read: read)
+            if let temporary, let dest {
+                try out?.close()
+                try FileManager.default.moveItem(at: temporary, to: dest)
+            }
+        } catch { return .failure(.ioFailed("传输结束校验或保存失败")) }
         if cls == .imageWire {
             log("[剪贴板] ✓ 已收到图片（\(fmtBytes(Int64(buf.count)))，"
                 + "PNG 魔数=\(ClipboardSync.looksLikePNG(Data(buf)) ? "✓" : "✗")）")
@@ -868,7 +834,7 @@ public final class MWBClipboardChannel {
     ///   否则 Windows 会把它当文件存到磁盘上，而不是放进剪贴板。
     /// ★ 文件型载荷交给 `sendDraggedFile`（那条路会带上真实路径）。
     @discardableResult
-    private func sendClipboardPayload(fd: Int32, enc: CBCContext, payload: MWBClipboardPayload)
+    private func sendClipboardPayload(fd: Int32, enc: WireStream, payload: MWBClipboardPayload)
         -> Result<Int64, MWBClipboardError> {
         let bytes: [UInt8]
         let name: String
@@ -893,11 +859,7 @@ public final class MWBClipboardChannel {
             hbuf[i + 1] = UInt8((u >> 8) & 0xFF)
             i += 2
         }
-        switch enc.encrypt(hbuf) {
-        case .failure(let e): return .failure(.ioFailed("头加密失败 \(e)"))
-        case .success(let ct):
-            if let err = writeAll(fd, ct) { return .failure(err) }
-        }
+        if let error = sendBytes(hbuf, fd: fd, stream: enc) { return .failure(error) }
 
         // 数据体：CBC 要求每次喂进去的都是 16 的整数倍，末片补 0；
         // 对端只按头里声明的字节数收，多余的丢弃。
@@ -905,18 +867,11 @@ public final class MWBClipboardChannel {
         let chunk = 64 * 1024
         while offset < bytes.count {
             let n = min(chunk, bytes.count - offset)
-            var blk = Array(bytes[offset..<(offset + n)])
-            if blk.count % MWBCrypto.blockSize != 0 {
-                let pad = MWBCrypto.blockSize - (blk.count % MWBCrypto.blockSize)
-                blk.append(contentsOf: [UInt8](repeating: 0, count: pad))
-            }
-            switch enc.encrypt(blk) {
-            case .failure(let e): return .failure(.ioFailed("数据加密失败 \(e)"))
-            case .success(let ct):
-                if let err = writeAll(fd, ct) { return .failure(err) }
-            }
+            let block = Array(bytes[offset..<(offset + n)])
+            if let error = sendBytes(block, fd: fd, stream: enc) { return .failure(error) }
             offset += n
         }
+        if let error = finish(fd, enc) { return .failure(error) }
         return .success(Int64(bytes.count))
     }
 
@@ -963,6 +918,7 @@ public final class MWBClipboardChannel {
             let n = bytes.withUnsafeBytes { buf -> ssize_t in
                 Darwin.send(fd, buf.baseAddress!.advanced(by: off), bytes.count - off, 0)
             }
+            if n < 0 && errno == EINTR { continue }
             if n <= 0 { return .ioFailed("socket 写入失败 (errno=\(errno))") }
             off += n
         }
@@ -977,6 +933,7 @@ public final class MWBClipboardChannel {
             let r = buf.withUnsafeMutableBytes { raw -> ssize_t in
                 Darwin.recv(fd, raw.baseAddress!.advanced(by: got), n - got, 0)
             }
+            if r < 0 && errno == EINTR { continue }
             if r <= 0 {
                 return .failure(.handshakeFailed("socket 读取中断 (已收 \(got)/\(n), errno=\(errno))"))
             }
@@ -986,15 +943,17 @@ public final class MWBClipboardChannel {
     }
 
     private func hostOf(_ fd: Int32) -> String {
-        var peer = sockaddr_in()
-        var plen = socklen_t(MemoryLayout<sockaddr_in>.size)
-        guard getpeername(fd, withUnsafeMutablePointer(to: &peer) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { $0 }
-        }, &plen) == 0 else { return "unknown" }
-        var ip = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-        var a = peer.sin_addr
-        inet_ntop(AF_INET, &a, &ip, socklen_t(INET_ADDRSTRLEN))
-        return String(cString: ip)
+        var peer = sockaddr_storage()
+        var len = socklen_t(MemoryLayout<sockaddr_storage>.size)
+        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        return withUnsafeMutablePointer(to: &peer) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { addr in
+                guard getpeername(fd, addr, &len) == 0,
+                      getnameinfo(addr, len, &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0
+                    else { return "unknown" }
+                return String(cString: host)
+            }
+        }
     }
 
     /// 只做一次握手并立刻断开 —— 用来在真实环境判定 15100 通道是否可用。

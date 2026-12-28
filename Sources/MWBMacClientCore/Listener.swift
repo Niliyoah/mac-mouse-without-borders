@@ -10,6 +10,7 @@ import Foundation
 import Darwin
 
 public final class MWBListener {
+    var protocols = ProtocolRegistry()
     public let port: UInt16
     public let securityKey: String
     public let machineName: String
@@ -127,6 +128,7 @@ public final class MWBListener {
         let conn = MWBConnection(host: hostStr, port: port,
                                  securityKey: securityKey,
                                  machineName: machineName, myID: id)
+        conn.protocols = protocols
         conn.onLog = onLog
         conn.roleLabel = "回连"
         switch conn.attach(fd: peerFD) {

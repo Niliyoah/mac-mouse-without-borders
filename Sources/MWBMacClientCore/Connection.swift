@@ -1,7 +1,7 @@
 // Connection.swift
 // TCP 连接 + 加密层 + 握手 + 收发包循环。
 //
-// Target PowerToys v0.102.3290. Each direction starts with its own 32-byte header.
+// Auto-detect the PowerToys transport on each new socket, before sending a header.
 
 import Foundation
 
@@ -59,8 +59,13 @@ public final class MWBConnection {
 
     /// 这条连接的角色，只用于日志与自检定位（"主动" / "回连"）。
     public var roleLabel = "主动"
-    private var encryptCtx: CBCContext?
-    private var decryptCtx: CBCContext?
+    var protocols = ProtocolRegistry()
+    public private(set) var negotiatedProtocol: MWBProtocolMode?
+    public private(set) var verifiedPeerName = ""
+    public var onProtocolIssue: ((String?) -> Void)?
+    private var wire: WireStream?
+    private var isClient = true
+    private var verifiedPeerID: UInt32 = 0
     private var magic: UInt16 = 0
     private var magicLearned = false
     private var nextPacketID: UInt32 = 1
@@ -103,7 +108,9 @@ public final class MWBConnection {
     /// 剪贴板通道（15100）要复用它：那边虽然不跑握手，但头包同样带上魔数保持一致。
     public var learnedMagic: UInt16 { magic }
 
-    public init(host: String, port: UInt16, securityKey: String, machineName: String, myID: UInt32 = 0) {
+    public init(host: String, port: UInt16, securityKey: String, machineName: String, myID: UInt32 = 0,
+                protocolMode: MWBProtocolMode = .automatic, protocolDefaults: UserDefaults? = nil) {
+        self.protocols = ProtocolRegistry(mode: protocolMode, defaults: protocolDefaults)
         self.host = host
         self.port = port
         self.securityKey = securityKey
@@ -115,6 +122,7 @@ public final class MWBConnection {
 
     public func connect() -> Result<Void, MWBConnectionError> {
         isClosed = false
+        isClient = true
         switch establishSocket() {
         case .failure(let e): return .failure(e)
         case .success: break
@@ -127,38 +135,63 @@ public final class MWBConnection {
     /// ⚠️ 挂上之后**调用方必须持有这个连接对象**（见 `MWBListener.adopt`）：
     /// 对象一析构，`deinit` 就会把 fd 关掉，对端立刻看到 RST。
     public func attach(fd: Int32) -> Result<Void, MWBConnectionError> {
+        isClient = false
         socketFD = fd
         applySocketOptions(fd: fd)
         return .success(())
     }
 
-    /// PowerToys v0.102.3290 uses the same setup for outgoing and accepted connections.
     public func establishSession() -> Result<Void, MWBConnectionError> {
-        let header: [UInt8]
-        let outbound: CBCContext
+        lastHandshakeSawNoData = false
+        onProtocolIssue?(nil)
+        setRecvTimeout(seconds: 8)
+        defer { setRecvTimeout(seconds: 0) }
         do {
-            header = try MWBCrypto.newHeader()
-            outbound = try MWBCrypto.stream(securityKey: securityKey, header: header)
-        } catch { return .failure(.handshakeFailed) }
-        if case .failure(let error) = writeRaw(header) { return .failure(error) }
-        encryptCtx = outbound
-
-        if myID == 0 { myID = UInt32.random(in: 1...UInt32.max - 1) }
-        if myID == 255 { myID = 1 }
-
-        // 2) 虚拟 16 字节块：预热 CBC 链（对端也会发，后面接收时要消耗掉）
-        let dummy = MWBCrypto.randomBytes(16)
-        switch outbound.encrypt(dummy) {
-        case .failure(let e): return .failure(.cryptoError(e))
-        case .success(let ct):
-            switch writeRaw(ct) { case .failure(let e): return .failure(e); case .success: break }
-        }
-        log("[连接] 已发送 CBC 预热块")
-
-        // 3) 握手与首包校验
-        switch doHandshake() {
-        case .failure(let e): return .failure(e)
-        case .success: break
+            let prefix: [UInt8]
+            do { prefix = try readRaw(4).get() }
+            catch { lastHandshakeSawNoData = true; throw error }
+            let previous = protocols.previous(host) ?? peerAddress.flatMap(protocols.previous)
+            let stream = try WireStream.open(prefix: prefix, mode: protocols.mode, previous: previous,
+                                             client: isClient, clipboard: false, key: securityKey,
+                                             read: { try self.readRaw($0).get() },
+                                             write: { try self.writeRaw($0).get() })
+            wire = stream
+            if myID == 0 { myID = UInt32.random(in: 1...UInt32.max - 1) }
+            if myID == 255 { myID = 1 }
+            magic = UInt16(truncatingIfNeeded: MWBCrypto.get24BitHash(securityKey) >> 16)
+            if stream.mode == .authenticated {
+                magicLearned = true
+                var hello = DataPacket(type: .handshake, src: myID, des: 0)
+                hello.machineName = machineName
+                try send(hello).get()
+                guard let peer = receivePacket(), peer.type == .handshake,
+                      peer.src != 0, peer.src != 255, peer.src != myID,
+                      !peer.machineName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      peer.machineName.caseInsensitiveCompare(machineName) != .orderedSame else {
+                    throw WireError.invalidIdentity
+                }
+                verifiedPeerName = peer.machineName
+                verifiedPeerID = peer.src
+                handshakeDone = true
+            } else {
+                try doHandshake().get()
+            }
+            try protocols.register(self, id: verifiedPeerID, name: verifiedPeerName, negotiated: stream.mode)
+            negotiatedProtocol = stream.mode
+            log("[握手] 双向认证完成 ✓  对端机器名 = \(verifiedPeerName)")
+            log("[协议] \(stream.mode.rawValue) · \(roleLabel)")
+        } catch {
+            let hint: String
+            switch error {
+            case WireError.unsupportedVersion: hint = "暂不支持对端的协议版本"
+            case WireError.modeMismatch: hint = "协议与手动选择不符，请使用自动识别"
+            case WireError.downgrade: hint = "设备曾使用新版协议，已阻止自动降级"
+            default: hint = "握手未完成，请核对安全密钥和协议"
+            }
+            if !lastHandshakeSawNoData { onProtocolIssue?(hint) }
+            log("[握手] \(hint)")
+            close()
+            return .failure(.handshakeFailed)
         }
 
         // 4) 注册：广播 HeartbeatEx
@@ -166,6 +199,8 @@ public final class MWBConnection {
         hb.machineName = machineName
         if case .failure(let e) = send(hb) {
             log("[连接] 注册心跳发送失败: \(e)")
+            close()
+            return .failure(.handshakeFailed)
         }
 
         log("[连接] 已与 \(host):\(port) 完成双向认证并注册")
@@ -175,21 +210,6 @@ public final class MWBConnection {
     private func log(_ s: String) { onLog?(s) }
 
     private func doHandshake() -> Result<Void, MWBConnectionError> {
-        setRecvTimeout(seconds: 8)
-        defer { setRecvTimeout(seconds: 0) }
-        lastHandshakeSawNoData = false
-
-        let dec: CBCContext
-        do {
-            let header = try readRaw(MWBCrypto.headerSize).get()
-            dec = try MWBCrypto.stream(securityKey: securityKey, header: header)
-            decryptCtx = dec
-            _ = try dec.decrypt(try readRaw(16).get()).get()
-        } catch {
-            if case MWBConnectionError.readFailed = error { lastHandshakeSawNoData = true }
-            return .failure(.handshakeFailed)
-        }
-        magic = UInt16(truncatingIfNeeded: MWBCrypto.get24BitHash(securityKey) >> 16)
         guard let first = receiveRawPacket(), MWBCrypto.validatePacket(first, magic: magic) else {
             log("[握手] 首包验证失败，请检查配对码和 PowerToys 版本")
             return .failure(.handshakeFailed)
@@ -265,9 +285,8 @@ public final class MWBConnection {
         } else if p.type == .handshakeAck {
             if p.machine1 == our.0 && p.machine2 == our.1 &&
                p.machine3 == our.2 && p.machine4 == our.3 {
-                log("[握手] 双向认证完成 ✓  对端机器名 = \(p.machineName)"
-                    + "  对端 MachineID = 0x\(String(p.src, radix: 16)) (\(p.src))"
-                    + "  [本机ID = 0x\(String(myID, radix: 16)) (\(myID))]")
+                verifiedPeerName = p.machineName
+                verifiedPeerID = p.src
                 handshakeDone = true
             }
             return .success(())
@@ -478,9 +497,13 @@ public final class MWBConnection {
 
         // ② 会话级状态清零（见上方注释）。
         handshakeDone = false
+        wire = nil
+        negotiatedProtocol = nil
+        verifiedPeerName = ""
+        verifiedPeerID = 0
         magicLearned = false
         magic = 0
-        log("[连接] 会话状态已重置（handshakeDone / magicLearned）—— 本次将**真正等待**对端 Ack")
+        log("[连接] 会话状态已重置，将重新识别协议并验证对端")
         // 注意：`nextPacketID` **故意不重置** —— 对端按 `Id` 去重（50 条环形），
         //      重连后从天真的小数字重新开始，可能撞上对端环里残留的旧 Id 而被丢弃。
         //      让它一路递增下去即可（UInt32 循环空间远大于任何会话时长）。
@@ -499,16 +522,21 @@ public final class MWBConnection {
         //    而 send() 会被主线程/接收线程/剪贴板队列三处并发调用。
         sendLock.lock()
         defer { sendLock.unlock() }
-        guard let ctx = encryptCtx else { return .failure(.cryptoError(.aesFailed)) }
+        guard let stream = wire, handshakeDone || packet.type == .handshake || packet.type == .handshakeAck
+            else { return .failure(.writeFailed) }
         guard !isClosed else { return .failure(.writeFailed) }
         var p = packet
-        if p.id == 0 { p.id = nextPacketID; nextPacketID += 1 }
+        if p.id == 0 { p.id = nextPacketID; nextPacketID = nextPacketID == UInt32.max ? 1 : nextPacketID + 1 }
         if p.src == 0 { p.src = myID }
         var buf = p.serialize()
         MWBCrypto.stampPacket(&buf, magic: magic)
-        switch ctx.encrypt(buf) {
-        case .failure(let e): return .failure(.cryptoError(e))
-        case .success(let cipher): return writeRaw(cipher)
+        do {
+            let result = writeRaw(try stream.seal(buf))
+            if case .failure = result, stream.mode == .authenticated { shutdown(socketFD, SHUT_RDWR) }
+            return result
+        } catch {
+            if stream.mode == .authenticated { shutdown(socketFD, SHUT_RDWR) }
+            return .failure(.cryptoError(.aesFailed))
         }
     }
 
@@ -532,8 +560,10 @@ public final class MWBConnection {
 
     private func receiveLoop(generation gen: Int) {
         var consecutiveBad = 0
-        loop: while !isClosed {
-            switch receiveOutcome() {
+        loop: while !isClosed && receiveGeneration == gen {
+            let outcome = receiveOutcome()
+            guard receiveGeneration == gen, !isClosed else { return }
+            switch outcome {
             case .packet(let p):
                 consecutiveBad = 0
                 onPacket?(p)
@@ -581,53 +611,32 @@ public final class MWBConnection {
 
     /// 接收循环专用：把读失败 / 坏包 / 正常包三种情况分开返回。
     private func receiveOutcome() -> ReceiveOutcome {
-        guard let dec = decryptCtx else { return .readFailed }
-        guard case .success(let c1) = readRaw(DataPacket.smallSize) else { return .readFailed }
-        guard case .success(var p1) = dec.decrypt(c1) else { return .badPacket }
-        let typeByte = PackageType(rawValue: UInt32(p1[0]))
-        if DataPacket.isBigType(typeByte) {
-            guard case .success(let c2) = readRaw(DataPacket.smallSize) else { return .readFailed }
-            guard case .success(let p2) = dec.decrypt(c2) else { return .badPacket }
-            p1.append(contentsOf: p2)
+        guard let buf = receiveRawPacket() else { return .readFailed }
+        guard MWBCrypto.validatePacket(buf, magic: magic) else {
+            return wire?.mode == .authenticated ? .readFailed : .badPacket
         }
-        if !magicLearned {
-            guard MWBCrypto.checksumValid(p1) else { return .badPacket }
-            magic = MWBCrypto.readMagic(p1)
-            magicLearned = true
-        }
-        guard MWBCrypto.validatePacket(p1, magic: magic) else { return .badPacket }
-        var b = p1
+        var b = buf
         MWBCrypto.clearStamp(&b)
         guard let pkt = DataPacket.parse(b) else { return .badPacket }
+        if wire?.mode == .authenticated,
+           [0, 254, 255, 126, 127].contains(pkt.type.rawValue) { return .readFailed }
         return .packet(pkt)
     }
 
-    /// 读取一个完整包（含大包后半段）的原始明文，不做任何校验。
     private func receiveRawPacket() -> [UInt8]? {
-        guard let dec = decryptCtx else { return nil }
-        switch readRaw(DataPacket.smallSize) {
-        case .failure: return nil
-        case .success(let c1):
-            switch dec.decrypt(c1) {
-            case .failure: return nil
-            case .success(var p1):
-                let typeByte = PackageType(rawValue: UInt32(p1[0]))
-                if DataPacket.isBigType(typeByte) {
-                    switch readRaw(DataPacket.smallSize) {
-                    case .failure: return nil
-                    case .success(let c2):
-                        switch dec.decrypt(c2) {
-                        case .failure: return nil
-                        case .success(let p2):
-                            p1.append(contentsOf: p2)
-                            return p1
-                        }
-                    }
-                } else {
-                    return p1
-                }
-            }
+        guard let stream = wire else { return nil }
+        let fd = socketFD
+        func read(_ count: Int) throws -> [UInt8] {
+            guard fd >= 0, self.socketFD == fd, self.wire === stream else { throw WireError.endOfStream }
+            return try self.readRaw(count).get()
         }
+        do {
+            var bytes = try stream.readExactly(DataPacket.smallSize, read: read)
+            if DataPacket.isBigType(PackageType(rawValue: UInt32(bytes[0]))) {
+                bytes += try stream.readExactly(DataPacket.smallSize, read: read)
+            }
+            return bytes
+        } catch { return nil }
     }
 
     /// 整包接收并校验（magic + checksum）。magic 尚未校准时会从首个合法包自动学习。
@@ -703,6 +712,7 @@ public final class MWBConnection {
 
     public func close() {
         isClosed = true
+        protocols.remove(self)
         // 先 shutdown 再关：阻塞中的 read() 会立刻被唤醒并返回 0，
         // 接收线程才能及时退出。否则重连时旧线程会一直挂在 read 上不释放。
         let fd = socketFD

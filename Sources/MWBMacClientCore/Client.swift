@@ -927,12 +927,14 @@ public final class MWBClient {
     private let port: UInt16
     private let securityKey: String
 
-    public init(host: String, port: UInt16, securityKey: String, machineName: String, myID: UInt32 = 2) {
+    public init(host: String, port: UInt16, securityKey: String, machineName: String, myID: UInt32 = 2,
+                protocolMode: MWBProtocolMode = .automatic, protocolDefaults: UserDefaults? = nil) {
         self.host = host
         self.port = port
         self.securityKey = securityKey
         self.connection = MWBConnection(host: host, port: port, securityKey: securityKey,
-                                       machineName: machineName, myID: myID)
+                                       machineName: machineName, myID: myID, protocolMode: protocolMode,
+                                       protocolDefaults: protocolDefaults)
     }
 
     /// 启动客户端。
@@ -1196,7 +1198,7 @@ public final class MWBClient {
         let ch = MWBClipboardChannel(port: clipPort,
                                      securityKey: securityKey,
                                      machineName: connection.machineName,
-                                     myID: connection.myID)
+                                     myID: connection.myID, linkedTo: connection)
         ch.magic = connection.learnedMagic
         ch.onLog = { [weak self] s in self?.log(s) }
         ch.onPayloadReceived = { [weak self] payload in
@@ -1654,6 +1656,7 @@ public final class MWBClient {
 
     private func startReturnListener(machineID: UInt32) {
         let lis = MWBListener(port: port, securityKey: securityKey, machineName: connection.machineName)
+        lis.protocols = connection.protocols
         lis.onLog = { [weak self] s in self?.log("[MWB] \(s)") }
         lis.onPeerConnected = { [weak self] conn in
             conn.onLog = { [weak self] s in self?.log("[MWB] \(s)") }

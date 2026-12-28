@@ -619,7 +619,15 @@ struct ContentView: View {
                     Hint(state.keychainBusy ? L("正在访问钥匙串…") :
                          (state.currentKeySaved ? L("安全密钥已存入本机钥匙串。") : L("连接成功后，将密钥存入本机钥匙串。")))
                 }
-                if state.nameLookupFailed && !state.connected {
+                if state.connected, let mode = state.activeProtocol {
+                    Label(mode == .authenticated ? L("已连接 · 新版协议") : L("已连接 · 旧版协议"),
+                          systemImage: "checkmark.circle.fill")
+                        .font(.caption).foregroundStyle(.green)
+                } else if let issue = state.protocolIssue {
+                    Label(L(issue), systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if state.nameLookupFailed && !state.connected {
                     Label(L("未找到设备。请核对名称和网络，也可在设备名称栏输入 IP 地址。"), systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
@@ -627,6 +635,16 @@ struct ContentView: View {
                     Hint(L("在 Windows 的 PowerToys → 无界鼠标中查看这两项。"))
                 }
                 DisclosureGroup(L("高级网络设置")) {
+                    row(L("通信协议")) {
+                        Picker("", selection: $state.protocolMode) {
+                            Text(L("自动识别")).tag(MWBProtocolMode.automatic)
+                            Text(L("旧版协议")).tag(MWBProtocolMode.legacy)
+                            Text(L("新版协议")).tag(MWBProtocolMode.authenticated)
+                        }
+                        .labelsHidden().accessibilityLabel(L("通信协议"))
+                        .disabled(state.connected)
+                    }
+                    Hint(state.connected ? L("断开后可更改通信协议。") : L("建议自动识别。仅在确认对端版本后手动选择。"))
                     row(L("端口")) {
                         TextField("15101", text: $state.portText)
                             .textFieldStyle(.roundedBorder).frame(width: 76)
@@ -932,7 +950,7 @@ struct ContentView: View {
                  ? L("协议原生做法：跨过本机整个屏幕宽 = 跨过 Windows 整个屏幕宽，与对端分辨率无关。")
                  : L("按对端像素 1:1：填错会让 Windows 光标明显偏快/偏慢。"))
 
-            Text("PowerToys 0.102.3290").font(.caption).foregroundStyle(.secondary)
+            Text("Mouse Without Borders · 1.6.0").font(.caption).foregroundStyle(.secondary)
         }
     }
 

@@ -2,15 +2,21 @@
 
 用 Windows 电脑上的鼠标和键盘控制 Mac。这个非官方菜单栏客户端适配 PowerToys 的 Mouse Without Borders（无界鼠标）模块，日常连接只需 Windows 设备名称和安全密钥。
 
-## 兼容范围
+## 1.6.0 · 协议自动识别
 
-| 环境或功能 | 验证情况 |
+在「基础设置 → 高级网络设置 → 通信协议」中可选择「自动识别」「旧版协议」或「新版协议」。默认自动识别。连接成功后，配对面板会显示实际使用的协议。要切换模式请先断开连接。
+
+| 目标 | 验证范围 |
 | --- | --- |
-| PowerToys v0.102.3290.0 → Apple Silicon Mac | 已实机验证连接、键盘输入和鼠标操作。多条连接收到同一个事件时只执行一次，保留正常双击和按键重复。 |
-| PowerToys [v0.103.3551](https://github.com/microsoft/PowerToys/releases/tag/v0.103.3551) | 不兼容。该版本使用新的 [AuthenticatedStream 通信方式](https://github.com/microsoft/PowerToys/blob/v0.103.3551/src/modules/MouseWithoutBorders/App/Class/SocketStuff.cs)。 |
-| Mac 控制 Windows、剪贴板同步和文件传输 | 保留上游功能，未完整实机验证。 |
+| PowerToys v0.102.3290.0 | 旧版协议。1.6.0 已在 Apple Silicon Mac 上实测启动后自动重连、协议识别和双向认证。键鼠与剪贴板通道通过本机回归测试。 |
+| PowerToys [v0.103.3551](https://github.com/microsoft/PowerToys/releases/tag/v0.103.3551) | 新版 AuthenticatedStream v1。已使用微软的 C# 通信类完成本机互通测试，尚未在运行此版本的 Windows 上实测。 |
+| 其他构建 | 按实际握手格式识别。未逐个版本验证，同一发行系列的不同构建也可能使用不同协议。 |
 
-其他 PowerToys 版本和 Intel Mac 尚未验证。上表中的实机结果来自更名前的同一套连接和键鼠处理代码。
+自动模式仅在与指定设备正常建连时读取握手前缀，不扫描局域网。主连接、Windows 回连和剪贴板通道各自协商。设备升级后会在下次连接时重新识别。客户端只记录通过验证的协议，不会在认证失败时改用另一种协议重试。
+
+如果此前使用新版协议的设备返回旧版格式，自动模式会阻止降级。请先确认设备和 Windows 版本。确实回退到旧构建时，可手动选择旧版协议并重新连接。手动模式会持续生效，后续升级前请切回自动识别。遇到未知的 MWB 协议版本时，客户端会提示暂不支持。
+
+多条连接收到同一个键鼠事件时只执行一次，保留正常双击和按键重复。Mac 反向控制 Windows、系统剪贴板与真实文件拖放仍需更多实机验证。Intel Mac 尚未验证。
 
 ## 构建和安装
 
@@ -79,8 +85,18 @@ open dist
 
 可选运行 `MWB_TEST_KEYCHAIN=1 ./scripts/test.sh`，用独立的随机测试项验证钥匙串写入、跨进程读取、更新和删除。测试不读取应用的配对记录。
 
+### 新旧协议互通测试
+
+安装 .NET 10 SDK 后，在仓库根目录运行以下命令以包含新版协议测试。构建和运行 Mac 应用本身无需 .NET。
+
+```sh
+MWB_TEST_DOTNET=1 ./scripts/test.sh
+```
+
+`Tests/Peer103` 使用微软 v0.103.3551 的 [AuthenticatedStream.cs](https://github.com/microsoft/PowerToys/blob/v0.103.3551/src/modules/MouseWithoutBorders/App/Core/AuthenticatedStream.cs)。测试程序模拟应用层消息，覆盖主连接和回连、跨记录拆分和合并、设备升级、手动模式、未知版本、错误密钥、剪贴板双向传输、文件发送与结束标记缺失。测试数据在回环接口上收发，不访问用户的系统剪贴板。普通 `./scripts/test.sh` 不运行这组 .NET 用例。
+
 ## 来源与许可
 
-基于 [bunkmr/mac-mouse-without-borders](https://github.com/bunkmr/mac-mouse-without-borders/tree/3ce8586c5c5d81a458b934c636807aafcfa7922c) 的 Swift 客户端，保留上游图标和 [MIT 许可](LICENSE)。本仓库独立维护，主要改动包括 0.102 通信适配、设备名称连接、跨连接输入去重和本机构建脚本。
+基于 [bunkmr/mac-mouse-without-borders](https://github.com/bunkmr/mac-mouse-without-borders/tree/3ce8586c5c5d81a458b934c636807aafcfa7922c) 的 Swift 客户端，保留上游图标和 [MIT 许可](LICENSE)。本仓库独立维护，主要改动包括新旧通信协议适配、设备名称连接、跨连接输入去重和本机构建脚本。
 
 协议适配参考 [Microsoft PowerToys 的 Mouse Without Borders 模块](https://github.com/microsoft/PowerToys/tree/v0.102.3290/src/modules/MouseWithoutBorders)，相关许可见 [Microsoft MIT 许可](LICENSES/PowerToys.txt)。

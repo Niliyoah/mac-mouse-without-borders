@@ -23,7 +23,7 @@ def read(s,n):
         if not chunk: raise EOFError(f"peer closed after {len(b)} of {n}")
         b+=chunk
     return b
-def test(kind,wrong=False,host='localhost'):
+def test(kind,wrong=False,host='localhost',mode='automatic'):
     secret=secrets.token_hex(8)
     h=secret.encode().ljust(32,b'\0')
     for _ in range(50001): h=hashlib.sha512(h).digest()
@@ -43,12 +43,14 @@ def test(kind,wrong=False,host='localhost'):
     def ack(b): return bytes(255-x for x in b)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1',0));listener.listen(1);listener.settimeout(4)
-        env=dict(os.environ,LOCAL_TEST_HOST=host,LOCAL_TEST_PAIRING=secrets.token_hex(8) if wrong else secret)
+        env=dict(os.environ,LOCAL_TEST_HOST=host,LOCAL_TEST_MODE=mode,LOCAL_TEST_PAIRING=secrets.token_hex(8) if wrong else secret)
         with subprocess.Popen([str(base/'check102'),kind,str(listener.getsockname()[1])],env=env,stdout=subprocess.PIPE,text=True) as client:
             conn,_=listener.accept()
             with conn:
                 conn.settimeout(5)
-                head=os.urandom(32); enc=stream(secret,head,0)
+                head=os.urandom(32)
+                while head.startswith(b"MWB"): head=os.urandom(32)
+                enc=stream(secret,head,0)
                 challenge=os.urandom(16)
                 first=b''.join(frame(126,i,challenge) for i in range(1,11)) if kind=='main' else frame(69,0,bytes(16))
                 conn.sendall(head+enc(os.urandom(16)+first))
@@ -72,8 +74,9 @@ def test(kind,wrong=False,host='localhost'):
             out=client.communicate(timeout=4)[0].strip()
             assert client.returncode==0
             assert ('failure' if wrong else 'success' if kind=='main' else 'WINTEST') in out,out
-            print('PASS',host,kind,'wrong key rejected' if wrong else 'matching key',out)
+            print('PASS',host,kind,mode,'wrong key rejected' if wrong else 'matching key',out)
 test('main')
 test('clipboard')
 test('main',True)
 test('main',host='127.0.0.1')
+test('main',mode='legacy')

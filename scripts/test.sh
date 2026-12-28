@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 here="$PWD/Tests"
 mkdir -p .build
-tmp="$(mktemp -d "$PWD/.build/mwb102.XXXXXXXX")"
+tmp="$(mktemp -d "$PWD/.build/mwb-tests.XXXXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 swiftc Sources/MWBMacClientApp/LoginItem.swift "$here/loginItemTests.swift" -o "$tmp/loginItemTests"
 "$tmp/loginItemTests"
@@ -23,4 +23,13 @@ else
 fi
 swiftc -I "$rel" -I "$rel/Modules" -I Sources/CZlibShim/include "$here/check102.swift" "${objects[@]}" -lz -framework IOKit -o "$tmp/check102"
 python3 "$tmp/peer102.py"
-"$rel/mwbmac" --lang-selftest
+for test in lang clip-origin clip-image conn-reconnect-reset listener-retention reconnect-backoff screen-layout; do
+    "$rel/mwbmac" "--$test-selftest"
+done
+
+if [[ "${MWB_TEST_DOTNET:-0}" == 1 ]]; then
+    swiftc -I "$rel" -I "$rel/Modules" -I Sources/CZlibShim/include "$here/check103.swift" "${objects[@]}" -lz -framework IOKit -o "$tmp/check103"
+    cp -R "$here/Peer103" "$tmp/"
+    dotnet build "$tmp/Peer103/Peer103.csproj" --configuration Release --nologo
+    dotnet "$tmp/Peer103/bin/Release/net10.0/Peer103.dll" "$tmp/check103"
+fi

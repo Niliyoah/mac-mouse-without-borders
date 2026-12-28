@@ -207,6 +207,21 @@ final class AppState: ObservableObject {
     private var builtHost = ""
     private var builtPort: UInt16 = 0
     private var builtKey = ""
+    private var builtProtocol = MWBProtocolMode.automatic
+    @Published var protocolMode = MWBProtocolMode(rawValue: UD.string(forKey: "protocolMode") ?? "") ?? .automatic {
+        didSet {
+            UD.set(protocolMode.rawValue, forKey: "protocolMode")
+            protocolIssue = nil
+        }
+    }
+    @Published private(set) var activeProtocol: MWBProtocolMode?
+    @Published private(set) var protocolIssue: String?
+
+    private func updateProtocol(_ connection: MWBConnection) {
+        activeProtocol = connection.negotiatedProtocol
+        peerName = connection.verifiedPeerName
+        protocolIssue = nil
+    }
 
     // MARK: - 配对密钥
 
@@ -679,7 +694,7 @@ final class AppState: ObservableObject {
         //
         //   两道防线配合：① `MWBClient.stop()` 现在是真终态（`stopped` 标志）；
         //   ② 这里配置没变就不重建。想强制重建请先点「断开」。
-        if let c = client, host == builtHost, port == builtPort, securityKey == builtKey {
+        if let c = client, host == builtHost, port == builtPort, securityKey == builtKey, protocolMode == builtProtocol {
             appendLog("[GUI] 已有客户端在运行（\(host):\(port)，配置未变）→ 本次「连接」视为**立刻重试**"
                       + "（不再拆建，避免留下僵尸重连循环）")
             applyRuntimeSettings()
@@ -714,7 +729,17 @@ final class AppState: ObservableObject {
                   + " 接收=\(scrollReverseFromRemote ? "开" : "关")"
                   + "；编号互换=\(swapSideButtons ? "开（macOS 号 3↔4）" : "关")")
         appendLog("[GUI] 图片剪贴板同步=\(clipboardImageEnabled ? "开" : "关")")
-        let c = MWBClient(host: host, port: port, securityKey: securityKey, machineName: machineName)
+        activeProtocol = nil
+        protocolIssue = nil
+        builtProtocol = protocolMode
+        let c = MWBClient(host: host, port: port, securityKey: securityKey, machineName: machineName,
+                          protocolMode: protocolMode, protocolDefaults: UD)
+        c.connection.onProtocolIssue = { [weak self] issue in
+            DispatchQueue.main.async {
+                guard let self, self.connectGeneration == generation else { return }
+                self.protocolIssue = issue
+            }
+        }
         // 记下这个实例是按哪组配置建的 —— `connect()` 靠它判断"到底要不要重建"。
         c.connection.onNameLookup = { [weak self] found in
             DispatchQueue.main.async {
@@ -755,7 +780,6 @@ final class AppState: ObservableObject {
         c.onLog = { [weak self] s in
             self?.appendLog(s)
             // 关键状态同步到 UI 顶部
-            if s.contains("双向认证完成") { DispatchQueue.main.async { self?.peerName = extractName(s) } }
             if s.contains("[文件]") { DispatchQueue.main.async { self?.fileActivity = s } }
         }
 
@@ -769,6 +793,7 @@ final class AppState: ObservableObject {
             DispatchQueue.main.async {
                 guard self?.connectGeneration == generation else { return }
                 self?.connected = false
+                self?.activeProtocol = nil
                 self?.controllingRemote = false
                 self?.statusText = reason
                 self?.appendLog("[GUI] 链路断开：\(reason)")
@@ -778,6 +803,7 @@ final class AppState: ObservableObject {
             DispatchQueue.main.async {
                 guard self?.connectGeneration == generation else { return }
                 self?.connected = true
+                if let connection = self?.client?.connection { self?.updateProtocol(connection) }
                 self?.saveVerifiedPairing()
                 self?.nameLookupFailed = false
                 self?.statusText = L("已重新连接")
@@ -819,6 +845,7 @@ final class AppState: ObservableObject {
                     self.startHealthPolling()
                     self.matrix = c.matrix.snapshot()
                     if c.linkEstablished {
+                        self.updateProtocol(c.connection)
                         self.saveVerifiedPairing()
                         self.statusText = LF("已连接 %@", self.peerName)
                         self.appendLog("[GUI] 连接成功")
@@ -860,6 +887,8 @@ final class AppState: ObservableObject {
     func disconnect() {
         hideKey()
         builtKey = ""
+        activeProtocol = nil
+        protocolIssue = nil
         pollTimer?.invalidate(); pollTimer = nil
         // 作废在飞的连接请求：否则它跑完 run() 后会把 client 又装回来
         //（用户点了「断开」，界面却自己连上，且多留一个实例）。
@@ -1032,12 +1061,6 @@ final class AppState: ObservableObject {
                 URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
         }
     }
-}
-
-private func extractName(_ s: String) -> String {
-    // 形如 "[MWB] [握手] 双向认证完成 ✓  对端机器名 = WIN-PC"
-    if let r = s.range(of: "=") { return String(s[r.upperBound...]).trimmingCharacters(in: .whitespaces) }
-    return ""
 }
 
 // MARK: - 菜单栏

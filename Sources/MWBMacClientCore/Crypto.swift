@@ -35,11 +35,11 @@ public enum MWBCrypto {
     }
 
     public static func deriveKey(securityKey: String, salt: [UInt8],
-                                 iterations: Int = MWBCrypto.iterations) -> Result<[UInt8], MWBCryptoError> {
+                                 iterations: Int = MWBCrypto.iterations, outputSize: Int = MWBCrypto.keySize) -> Result<[UInt8], MWBCryptoError> {
         let pw = Data(securityKey.utf8)
-        guard !salt.isEmpty, !pw.isEmpty else { return .failure(.aesFailed) }
+        guard (outputSize == 32 || outputSize == 64), !salt.isEmpty, !pw.isEmpty else { return .failure(.aesFailed) }
 
-        var derived = [UInt8](repeating: 0, count: keySize)
+        var derived = [UInt8](repeating: 0, count: outputSize)
         let status = pw.withUnsafeBytes { pwPtr -> Int32 in
             salt.withUnsafeBytes { saltPtr -> Int32 in
                 CCKeyDerivationPBKDF(
