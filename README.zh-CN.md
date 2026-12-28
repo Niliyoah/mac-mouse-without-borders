@@ -1,12 +1,16 @@
 # 无界鼠标 · macOS
 
-[English](README.md) · **简体中文** &nbsp; | &nbsp; [构建与安装](docs/installation.md) · [兼容性](docs/compatibility.md) · [常见问题](docs/troubleshooting.md) · [更新记录](CHANGELOG.md)
+[English](README.md) · **简体中文** &nbsp; | &nbsp; [安装指南](docs/installation.md) · [兼容性](docs/compatibility.md) · [常见问题](docs/troubleshooting.md) · [更新记录](CHANGELOG.md)
 
 用 Windows 的一套键盘和鼠标控制 Mac。把光标推过屏幕边缘就能切换电脑，在 Windows 复制的文字可以直接粘贴到 Mac。要把 Mac 文件发回 Windows，拖到 Mac 屏幕边缘松手即可。
 
 这是一个用 Swift 开发的非官方菜单栏客户端，适配 [Microsoft PowerToys 的无界鼠标模块](https://github.com/microsoft/PowerToys/tree/main/src/modules/MouseWithoutBorders)，基于 [bunkmr 的 macOS 客户端](https://github.com/bunkmr/mac-mouse-without-borders) 独立维护。
 
-**[v1.6.1 正式版](https://github.com/Niliyoah/mac-mouse-without-borders/releases/tag/v1.6.1)** · **macOS 13 及以上** · **Swift 6 工具链** · **[MIT 许可](LICENSE)** · **源码构建**
+**[v1.6.1 正式版](https://github.com/Niliyoah/mac-mouse-without-borders/releases/tag/v1.6.1)** · **macOS 13 及以上** · **[MIT 许可](LICENSE)**
+
+**[下载 Apple Silicon 安装包（DMG）](https://github.com/Niliyoah/mac-mouse-without-borders/releases/download/v1.6.1/MouseWithoutBorders-1.6.1-arm64.dmg)** · [SHA-256 校验文件](https://github.com/Niliyoah/mac-mouse-without-borders/releases/download/v1.6.1/MouseWithoutBorders-1.6.1-arm64.dmg.sha256) · [安装或自行编译](docs/installation.md)
+
+应用使用临时签名，**未经 Apple 公证**，首次启动可能被 macOS 拦截。打开前请阅读[安装指南](docs/installation.md)。此安装包不支持 Intel Mac。
 
 <p align="center">
   <img src="docs/images/basics-zh.png" width="46%" alt="配对面板，显示已隐藏的密钥、新版协议和两台设备布局">
@@ -18,7 +22,7 @@
 ## 第一次连接
 
 1. 在 Windows 的 PowerToys 中启用「无界鼠标」，查看设备名称和安全密钥。
-2. 在 Mac 上下载 [v1.6.1 源码包](https://github.com/Niliyoah/mac-mouse-without-borders/releases/tag/v1.6.1) 或克隆对应标签，按[构建与安装指南](docs/installation.md)操作。本次发布不含预编译安装包。
+2. 在 Apple Silicon Mac 上打开 DMG，把「无界鼠标」拖入「应用程序」，推出磁盘后从「应用程序」打开。
 3. 点菜单栏鼠标图标，在「基础设置」填写 Windows 设备名称和安全密钥，点击「连接」。按提示允许本地网络和辅助功能权限。
 4. 在 PowerToys 中按实际位置排列屏幕。把 Windows 光标推向 Mac，在空白文档中试试点击和打字。
 

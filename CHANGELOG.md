@@ -2,9 +2,9 @@
 
 ## [1.6.1](https://github.com/Niliyoah/mac-mouse-without-borders/releases/tag/v1.6.1) · 2026-12-28
 
-First public source release. Hardware testing passed on Apple Silicon with PowerToys v0.103.3551. The Mac reconnected after the upgrade from 1.6.0 using its existing pairing.
+First public release. An [Apple Silicon DMG](https://github.com/Niliyoah/mac-mouse-without-borders/releases/download/v1.6.1/MouseWithoutBorders-1.6.1-arm64.dmg) is available alongside the source. The app is ad hoc signed and not notarized by Apple. Hardware testing passed on Apple Silicon with PowerToys v0.103.3551. The Mac reconnected after the upgrade from 1.6.0 using its existing pairing.
 
-首个公开源码正式版。已在 Apple Silicon Mac 与 PowerToys v0.103.3551 上通过实机测试。从 1.6.0 升级后，客户端使用原有配对信息自动重连。
+首个公开正式版，提供源码和 [Apple Silicon 安装包](https://github.com/Niliyoah/mac-mouse-without-borders/releases/download/v1.6.1/MouseWithoutBorders-1.6.1-arm64.dmg)。应用采用临时签名，未经 Apple 公证。已在 Apple Silicon Mac 与 PowerToys v0.103.3551 上通过实机测试。从 1.6.0 升级后，客户端使用原有配对信息自动重连。
 
 [Build and install / 构建与安装](docs/installation.md) · [Test coverage / 验证范围](docs/compatibility.md)
 

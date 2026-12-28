@@ -1,12 +1,16 @@
 # Mouse Without Borders for macOS
 
-**English** · [简体中文](README.zh-CN.md) &nbsp; | &nbsp; [Build](docs/installation.md) · [Compatibility](docs/compatibility.md) · [Troubleshooting](docs/troubleshooting.md) · [Changes](CHANGELOG.md)
+**English** · [简体中文](README.zh-CN.md) &nbsp; | &nbsp; [Install](docs/installation.md) · [Compatibility](docs/compatibility.md) · [Troubleshooting](docs/troubleshooting.md) · [Changes](CHANGELOG.md)
 
 Control a Mac with the keyboard and mouse attached to your Windows PC. Move the pointer across the screen edge, paste text across computers, or drop a file at the edge of the Mac display to send it to Windows.
 
 This independent Swift menu bar app works with [Mouse Without Borders in Microsoft PowerToys](https://github.com/microsoft/PowerToys/tree/main/src/modules/MouseWithoutBorders). It builds on [bunkmr’s macOS client](https://github.com/bunkmr/mac-mouse-without-borders). Microsoft does not maintain this project.
 
-**[v1.6.1 · Stable release](https://github.com/Niliyoah/mac-mouse-without-borders/releases/tag/v1.6.1)** · **macOS 13+** · **Swift 6 toolchain** · **[MIT](LICENSE)** · **Source build**
+**[v1.6.1 · Stable release](https://github.com/Niliyoah/mac-mouse-without-borders/releases/tag/v1.6.1)** · **macOS 13+** · **[MIT](LICENSE)**
+
+**[Download for Apple Silicon (.dmg)](https://github.com/Niliyoah/mac-mouse-without-borders/releases/download/v1.6.1/MouseWithoutBorders-1.6.1-arm64.dmg)** · [SHA-256](https://github.com/Niliyoah/mac-mouse-without-borders/releases/download/v1.6.1/MouseWithoutBorders-1.6.1-arm64.dmg.sha256) · [Install or build from source](docs/installation.md)
+
+The app is ad hoc signed and **not notarized by Apple**. macOS may block the first launch. Read the [installation guide](docs/installation.md) before opening. This package does not run on Intel Macs.
 
 <p align="center">
   <img src="docs/images/basics-en.png" width="46%" alt="Pairing panel with a masked key, Authenticated v1 and two screens">
@@ -18,7 +22,7 @@ This independent Swift menu bar app works with [Mouse Without Borders in Microso
 ## Get connected
 
 1. On Windows, enable **Mouse Without Borders** in PowerToys. Keep the device name and security key handy.
-2. On your Mac, download the [v1.6.1 source archive](https://github.com/Niliyoah/mac-mouse-without-borders/releases/tag/v1.6.1) or clone the release tag. Follow the [build and installation guide](docs/installation.md). This release does not include a prebuilt app.
+2. On an Apple Silicon Mac, open the DMG, drag **无界鼠标** to Applications, eject the disk image and open the app from Applications.
 3. Open the menu bar icon, enter the Windows device name and key under **Basics**, and click **Connect**. Allow local network access and Accessibility when prompted.
 4. Arrange the screens in PowerToys. Move the Windows pointer toward the Mac and try typing in an empty text document.
 

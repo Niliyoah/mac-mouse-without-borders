@@ -1,8 +1,36 @@
-# Build and install / 构建与安装
+# Install or build / 安装与构建
 
 [English home](../README.md) · [中文首页](../README.zh-CN.md) · [Troubleshooting](troubleshooting.md)
 
-## Prerequisites / 准备环境
+## Install the DMG / 直接安装
+
+**[Download v1.6.1 for Apple Silicon](https://github.com/Niliyoah/mac-mouse-without-borders/releases/download/v1.6.1/MouseWithoutBorders-1.6.1-arm64.dmg)** · [SHA-256](https://github.com/Niliyoah/mac-mouse-without-borders/releases/download/v1.6.1/MouseWithoutBorders-1.6.1-arm64.dmg.sha256)
+
+Use this package on an Apple Silicon Mac running macOS 13 or later. No compiler is required. The app is ad hoc signed and has not been notarized by Apple. The DMG is for arm64 only.
+
+此安装包适用于运行 macOS 13 或更高版本的 Apple Silicon Mac，无需编译。应用采用临时签名，未经 Apple 公证。Intel Mac 无法使用此安装包。
+
+1. Download the DMG from this repository and check its SHA-256 in the download folder. Stop if it differs.<br>
+   请从本仓库下载 DMG，在下载目录中运行下方命令。校验值不一致时请停止安装。
+
+   ```sh
+   shasum -a 256 MouseWithoutBorders-1.6.1-arm64.dmg
+   ```
+
+   `4167549090dd3405f3bb245ef324dd3fca8f396067043b3ab249d8a7c63cdc6e`
+
+2. Quit any running copy. Open the DMG and drag **无界鼠标** to **Applications**. Eject the disk image and open the app from Applications. The mouse icon appears in the menu bar.<br>
+   退出正在运行的旧版，打开 DMG，把「无界鼠标」拖到「应用程序」。推出磁盘后，从「应用程序」启动，菜单栏会出现鼠标图标。
+3. If macOS cannot verify the developer or notarization, check the source and digest first. If you trust the app, follow [Apple’s instructions](https://support.apple.com/en-us/102445) for **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or a damaged app. Do not disable system security protections.<br>
+   若 macOS 提示无法验证开发者或公证状态，先核对来源和校验值。确认可信后，可按照 [Apple 官方说明](https://support.apple.com/zh-cn/102445) 在「系统设置 → 隐私与安全性」中选择「仍要打开」。若提示恶意软件或应用已损坏，请停止安装。请勿关闭系统安全保护。
+
+Switching from a locally signed build or updating an ad hoc build may require permission or Keychain approval again. Existing users of locally signed builds can keep their current signing method.
+
+从自行签名的版本切换到 DMG 或更新临时签名版本，可能需要重新授予权限或允许钥匙串访问。自行签名的用户可以继续沿用原有签名方式。
+
+## Build from source / 自行编译
+
+### Prerequisites / 准备环境
 
 Use macOS 13 or later with a Swift 6 toolchain from Xcode or Command Line Tools. You need Git and a local signing option. Python 3 and .NET are for tests only. Apple Silicon is the tested architecture.
 
@@ -24,7 +52,7 @@ unzip mac-mouse-without-borders-1.6.1-source.zip
 cd mac-mouse-without-borders-1.6.1
 ```
 
-## Choose one build method / 选择一种构建方式
+### Choose one build method / 选择一种构建方式
 
 **A. Regular use with a local Apple Development identity / 日常使用本机开发证书**
 
