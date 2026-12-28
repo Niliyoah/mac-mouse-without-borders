@@ -610,6 +610,7 @@ struct ContentView: View {
                     .help(L("关闭后会从本机钥匙串删除密钥。"))
                 ToggleRow(title: L("启动后自动连接"), isOn: $state.autoConnect)
                     .disabled(!state.rememberKey || state.keychainBusy)
+                LoginItemRow(item: state.loginItem)
                 if let error = state.keychainError {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
@@ -1364,6 +1365,29 @@ private struct Hint: View {
             .foregroundStyle(.secondary)
             .lineSpacing(1.5)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct LoginItemRow: View {
+    @ObservedObject var item: LoginItem
+
+    var body: some View {
+        ToggleRow(title: L("登录时自动启动"), isOn: Binding(
+            get: { item.enabled }, set: { item.setEnabled($0) }))
+            .disabled(item.needsApproval)
+            .help(L("登录 Mac 后，在菜单栏启动无界鼠标。"))
+        if item.needsApproval || item.changeFailed {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(item.needsApproval ? L("请在系统设置中允许无界鼠标登录时打开。")
+                      : L("无法更改登录项，请在系统设置中检查。"),
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(L("打开登录项设置")) { item.openSettings() }
+                    .buttonStyle(.link)
+            }
+            .font(.caption)
+        }
     }
 }
 

@@ -178,6 +178,11 @@ let Self_enTable: [String: String] = [
         "Native protocol behaviour: crossing this Mac's full width equals crossing Windows' full width, regardless of resolution.",
     "按对端像素 1:1：填错会让 Windows 光标明显偏快/偏慢。":
         "1:1 pixel mapping: a wrong value makes the Windows cursor noticeably too fast or too slow.",
+    "登录时自动启动": "Open at login",
+    "登录 Mac 后，在菜单栏启动无界鼠标。": "Start Mouse Without Borders in the menu bar when you log in.",
+    "请在系统设置中允许无界鼠标登录时打开。": "Allow Mouse Without Borders to open at login in System Settings.",
+    "无法更改登录项，请在系统设置中检查。": "Could not change the login item. Check System Settings.",
+    "打开登录项设置": "Open Login Items Settings",
     "启动后自动连接": "Connect automatically at launch",
 
     // ---- 语言 ----

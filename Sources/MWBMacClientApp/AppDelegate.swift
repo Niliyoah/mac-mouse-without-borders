@@ -64,6 +64,7 @@ final class AppState: ObservableObject {
     @Published var filePortText: String    { didSet { UD.set(filePortText, forKey: K.filePort) } }
     @Published var dropDockEnabled: Bool   { didSet { UD.set(dropDockEnabled, forKey: K.dock) } }
     @Published var clipboardFileEnabled: Bool { didSet { UD.set(clipboardFileEnabled, forKey: K.clipFile) } }
+    let loginItem = LoginItem()
     /// 启动后自动连接
     @Published var autoConnect: Bool { didSet { UD.set(autoConnect, forKey: K.auto) } }
     /// 位移映射：true = 按本机屏幕比例（协议原生做法，不用管对端分辨率）；
@@ -1110,6 +1111,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // 重启应用把用户上一次实测的日志整段抹掉，而那正是要排查的那一次（拖放失败）。
         // 改成"轮转一代"：旧日志挪到 ~/Library/Logs/MWBMac/client.prev.log，再开新日志。
         state.rotateLogOnStart()
+        // Explicit installation option, never supplied on normal login.
+        if CommandLine.arguments.contains("--enable-launch-at-login") {
+            state.loginItem.setEnabled(true)
+        }
+        state.appendLog("[GUI] 登录项状态 " + state.loginItem.diagnostic)
         // 立刻把核心层的诊断出口接上：自检/快照等"不连接就跑"的场景没有连接过程，
         // 不在这里兜底的话，那些诊断日志会一行都落不了盘。
         state.wireCoreLogging()
@@ -1394,6 +1400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if popover.isShown {
             popover.performClose(sender)
         } else {
+            state.loginItem.refresh()
             state.axTrusted = AXIsProcessTrusted()
             // ★ 显式给出面板尺寸（而不是让 NSPopover 按内容自适应）：
             //   自适应会把面板压到"刚好装下内容"的高度（实测 478pt），而内容一展开
@@ -1415,6 +1422,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// 收起就清干净，保证"没在配置时"的行为与往常完全一致。
     func popoverWillClose(_ notification: Notification) {
         state.hideKey()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        state.loginItem.refresh()
     }
 
     func applicationDidResignActive(_ notification: Notification) {
