@@ -12,9 +12,9 @@ In private, include the affected versions, direction of control, observed impact
 
 ## Scope / 范围
 
-Please identify whether you tested 1.6.0 or the development branch. Review covers pairing, input, local data, clipboard and file transfer in this client. For a problem specific to Microsoft PowerToys, follow [Microsoft’s security policy](https://github.com/microsoft/PowerToys/security/policy).
+Include the exact release version or commit you tested. Review covers pairing, input, local data, clipboard and file transfer in this client. For a problem specific to Microsoft PowerToys, follow [Microsoft’s security policy](https://github.com/microsoft/PowerToys/security/policy).
 
-请标明客户端 1.6.0 或开发分支。关注范围包括配对、输入、本机数据、剪贴板和文件传输。仅涉及 PowerToys 的问题请遵循微软安全政策。
+请标明实际测试的版本号或提交编号。关注范围包括配对、输入、本机数据、剪贴板和文件传输。仅涉及 PowerToys 的问题请遵循微软安全政策。
 
 ## If a key was shared / 密钥意外泄露
 

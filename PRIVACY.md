@@ -28,6 +28,6 @@ This client lets another computer deliver keyboard and mouse input to your Mac. 
 - **Diagnostics.** Current and previous startup logs live in `~/Library/Logs/MWBMac/client.log` and `client.prev.log`. Raw logs can contain device names, addresses, file paths, event timing and diagnostic details. Clearing the visible log does not erase the files.<br>
   **诊断日志**可能包含设备名称、地址、文件路径、事件时间与调试细节。清空日志窗口不会删除磁盘上的文件。
 
-Use **Copy safe summary** in the development build to copy only fixed labels and counts from up to 200 recent log lines. Like other copied text, the summary can sync to connected computers. Review it before sharing. Never attach raw logs, pairing screenshots with a visible key, or private files to a report.
+Use **Copy safe summary** in 1.6.1 to copy only fixed labels and counts from up to 200 recent log lines. Like other copied text, the summary can sync to connected computers. Review it before sharing. Never attach raw logs, pairing screenshots with a visible key, or private files to a report.
 
-开发版「复制脱敏摘要」只提取最近最多 200 条日志的固定分类与计数。和其他文字一样，摘要可能同步给已连接电脑。分享前请复核。请勿附上原始日志、露出密钥的配对截图或私人文件。
+1.6.1 的「复制脱敏摘要」只提取最近最多 200 条日志的固定分类与计数。和其他文字一样，摘要可能同步给已连接电脑。分享前请复核。请勿附上原始日志、露出密钥的配对截图或私人文件。

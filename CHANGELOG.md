@@ -1,6 +1,12 @@
 # Changelog / 更新记录
 
-## 1.6.1 · Unreleased / 未发布
+## [1.6.1](https://github.com/Niliyoah/mac-mouse-without-borders/releases/tag/v1.6.1) · 2026-12-28
+
+First public source release. Hardware testing passed on Apple Silicon with PowerToys v0.103.3551. The Mac reconnected after the upgrade from 1.6.0 using its existing pairing.
+
+首个公开源码正式版。已在 Apple Silicon Mac 与 PowerToys v0.103.3551 上通过实机测试。从 1.6.0 升级后，客户端使用原有配对信息自动重连。
+
+[Build and install / 构建与安装](docs/installation.md) · [Test coverage / 验证范围](docs/compatibility.md)
 
 - Finder file transfers now require opt-in if no preference is saved. The switch takes effect immediately. Enabling or reconnecting skips existing clipboard files.<br>
   未保存选择时，复制文件自动发送默认关闭。开关即时生效，启用或重连时跳过已有文件。

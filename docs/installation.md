@@ -9,9 +9,19 @@ Use macOS 13 or later with a Swift 6 toolchain from Xcode or Command Line Tools.
 需要 macOS 13 或更高版本、包含 Swift 6 工具链的 Xcode 或命令行工具，以及 Git。Python 3 和 .NET 仅用于测试。实测平台为 Apple Silicon。
 
 ```sh
-git clone https://github.com/Niliyoah/mac-mouse-without-borders.git
+git clone --branch v1.6.1 https://github.com/Niliyoah/mac-mouse-without-borders.git
 cd mac-mouse-without-borders
 swift --version
+```
+
+Alternatively, download `mac-mouse-without-borders-1.6.1-source.zip` and `SHA256SUMS` from the [v1.6.1 release](https://github.com/Niliyoah/mac-mouse-without-borders/releases/tag/v1.6.1). In the download directory, verify and extract the archive, then use method B. Method A stores a signing preference in Git and needs the clone above.
+
+也可从 [v1.6.1 正式版](https://github.com/Niliyoah/mac-mouse-without-borders/releases/tag/v1.6.1) 下载 `mac-mouse-without-borders-1.6.1-source.zip` 和 `SHA256SUMS`。在下载目录校验并解压后，使用下方方式 B。方式 A 需要在 Git 中保存签名设置，请使用上面的克隆命令。
+
+```sh
+shasum -a 256 -c SHA256SUMS
+unzip mac-mouse-without-borders-1.6.1-source.zip
+cd mac-mouse-without-borders-1.6.1
 ```
 
 ## Choose one build method / 选择一种构建方式

@@ -6,19 +6,19 @@ Control a Mac with the keyboard and mouse attached to your Windows PC. Move the 
 
 This independent Swift menu bar app works with [Mouse Without Borders in Microsoft PowerToys](https://github.com/microsoft/PowerToys/tree/main/src/modules/MouseWithoutBorders). It builds on [bunkmr’s macOS client](https://github.com/bunkmr/mac-mouse-without-borders). Microsoft does not maintain this project.
 
-**macOS 13+** · **Swift 6 toolchain** · **[MIT](LICENSE)** · **Source build**
+**[v1.6.1 · Stable release](https://github.com/Niliyoah/mac-mouse-without-borders/releases/tag/v1.6.1)** · **macOS 13+** · **Swift 6 toolchain** · **[MIT](LICENSE)** · **Source build**
 
 <p align="center">
   <img src="docs/images/basics-en.png" width="46%" alt="Pairing panel with a masked key, Authenticated v1 and two screens">
   <img src="docs/images/transfer-en.png" width="46%" alt="Files panel with edge drop enabled and automatic Finder transfers off">
 </p>
 
-*Development build with sample devices. The app appears as 无界鼠标 in Applications.*
+*Version 1.6.1 with sample devices. The app appears as 无界鼠标 in Applications.*
 
 ## Get connected
 
 1. On Windows, enable **Mouse Without Borders** in PowerToys. Keep the device name and security key handy.
-2. On your Mac, [build and install the app](docs/installation.md). The repository currently provides source code only.
+2. On your Mac, download the [v1.6.1 source archive](https://github.com/Niliyoah/mac-mouse-without-borders/releases/tag/v1.6.1) or clone the release tag. Follow the [build and installation guide](docs/installation.md). This release does not include a prebuilt app.
 3. Open the menu bar icon, enter the Windows device name and key under **Basics**, and click **Connect**. Allow local network access and Accessibility when prompted.
 4. Arrange the screens in PowerToys. Move the Windows pointer toward the Mac and try typing in an empty text document.
 
@@ -31,17 +31,18 @@ This independent Swift menu bar app works with [Mouse Without Borders in Microso
 | Reconnect after login | Choose **Remember security key**, **Connect automatically at launch**, and **Open at login**. The verified pairing is saved in Keychain. |
 | Upgrade PowerToys | Leave **Basics → Advanced network settings → Protocol** on **Auto-detect**. The pairing panel shows the negotiated protocol. |
 | Send a file to Windows | Drag from Finder to the highlighted Mac screen edge and release. Look in the **MouseWithoutBorders** folder on the Windows desktop. |
-| Control clipboard sharing | Set image sync under **Files**. Automatic transfer of files copied in Finder is opt-in on the development branch. Enabling it sends files without a paste step. |
+| Control clipboard sharing | Set image sync under **Files**. In 1.6.1, Finder file transfer defaults to off unless you previously saved a preference. Enabling it sends files without a paste step. |
 | Customize input | Adjust screen layout and pointer speed in **Basics**. Configure shortcuts and mouse buttons in **Keys**. |
 
 ## Tested configurations
 
-The **1.6.0** field tests used an Apple Silicon Mac. The **1.6.1** changes on `main` are under review.
+**1.6.1 passed hardware testing on Apple Silicon with PowerToys v0.103.3551.** After replacing 1.6.0, the Mac reconnected using the saved pairing and selected AuthenticatedStream v1 automatically.
 
-| Windows PowerToys | Connection | Observed on hardware |
-| --- | --- | --- |
-| v0.102.3290.0 | Legacy | Automatic reconnection and mutual authentication |
-| v0.103.3551 | AuthenticatedStream v1 | Automatic switch after upgrade, Windows keyboard and mouse on Mac, Windows-to-Mac text paste, Mac-to-Windows file drop |
+| Mac client | Windows PowerToys | Connection | Observed on hardware |
+| --- | --- | --- | --- |
+| 1.6.1 | v0.103.3551 | AuthenticatedStream v1 | Upgrade, automatic reconnection and mutual authentication |
+| 1.6.0 | v0.102.3290.0 | Legacy | Automatic reconnection and mutual authentication |
+| 1.6.0 | v0.103.3551 | AuthenticatedStream v1 | Automatic switch after upgrade, Windows keyboard and mouse on Mac, Windows-to-Mac text paste, Mac-to-Windows file drop |
 
 See [test coverage and limits](docs/compatibility.md) for directional checks, other builds and Intel Macs. The [protocol notes](docs/protocol.md) explain how detection works.
 

@@ -4,9 +4,17 @@
 
 ## Hardware checks / 实机验证
 
-These observations apply to **Mac client 1.6.0 on Apple Silicon**. The Windows PC was upgraded in place. They do not certify every build in a version family.
+### Mac client 1.6.1
 
-以下是 **Apple Silicon Mac 客户端 1.6.0** 与同一台 Windows 电脑升级前后的记录。版本号按实际测试构建列出。
+Hardware testing passed on an Apple Silicon Mac paired with PowerToys v0.103.3551. After the app upgrade, the saved pairing was reused, the PC authenticated with AuthenticatedStream v1 and the login item remained enabled. Legacy support in 1.6.1 was checked with the loopback test peer.
+
+1.6.1 已在 Apple Silicon Mac 和 PowerToys v0.103.3551 上通过实机测试。升级后沿用原配对自动连接，以 AuthenticatedStream v1 完成双向认证，登录启动设置保留。1.6.1 对旧协议的验证来自本机回环测试。
+
+### Mac client 1.6.0
+
+The following checks were recorded on the same Mac before and after upgrading PowerToys.
+
+以下是同一台 Mac 在 Windows 端升级 PowerToys 前后的实测记录。
 
 | PowerToys | Protocol / 协议 | Tested workflow / 已验证场景 |
 | --- | --- | --- |
@@ -21,8 +29,6 @@ A sender completion message records bytes sent. Check the actual file under **De
 
 ## What remains to check / 待验证范围
 
-- **1.6.1 development** has automated coverage. Repeat hardware tests before releasing it, especially Finder opt-in and file names beginning with `image` or `text`.<br>
-  1.6.1 开发版经过自动化测试。发布前需复测实机，特别是 Finder 主动开启和以 `image` 或 `text` 开头的文件名。
 - Intel Macs, other Windows builds, reverse keyboard control, image paste, large transfers and multiple simultaneous peers need separate coverage.<br>
   Intel Mac、其他 Windows 构建、反向键盘控制、图片粘贴、大文件和多设备并发需分别验证。
 

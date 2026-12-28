@@ -15,9 +15,9 @@
 
 ## Sharing diagnostics / 分享诊断
 
-In the development build, open **Logs & Help → Open log window** or press ⌘L. Choose **Copy safe summary** and review the event counts. Counts describe the recent log window. Two incoming clipboard batches can represent one copy, and a deduplication notice can represent many packets.
+In 1.6.1, open **Logs & Help → Open log window** or press ⌘L. Choose **Copy safe summary** and review the event counts. Counts describe the recent log window. Two incoming clipboard batches can represent one copy, and a deduplication notice can represent many packets.
 
-开发版可按 ⌘L 打开日志窗口，点击「复制脱敏摘要」。摘要统计最近的日志条目。同一次复制可能留下两条接收记录，去重提示次数也不等于被拦截的包数。
+1.6.1 可按 ⌘L 打开日志窗口，点击「复制脱敏摘要」。摘要统计最近的日志条目。同一次复制可能留下两条接收记录，去重提示次数也不等于被拦截的包数。
 
 Raw logs can contain identifiers. If using an older build, describe symptoms and versions manually. See [Privacy](../PRIVACY.md) before filing an issue.
 
