@@ -39,7 +39,11 @@ import Foundation
         let parallel = RemoteInputGate()
         var order = [UInt32]()
         for batch in 0..<40 {
-            let packets = (1...256).map { packet(UInt32(batch*256+$0), $0 % 2 == 0 ? .keyboard : .mouse, 0) }
+            let start = batch * 256
+            let packets: [DataPacket] = (1...256).map { (offset: Int) -> DataPacket in
+                let kind: PackageType = offset.isMultiple(of: 2) ? .keyboard : .mouse
+                return packet(UInt32(start + offset), kind, 0)
+            }
             DispatchQueue.concurrentPerform(iterations: 3) { _ in
                 for p in packets {
                     parallel.deliver(p, localID: localID) { order.append(p.id) }
