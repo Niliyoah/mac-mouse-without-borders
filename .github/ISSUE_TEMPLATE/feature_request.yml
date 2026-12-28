@@ -1,0 +1,21 @@
+name: Feature request / 功能建议
+description: Describe a workflow that could be easier.
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: English and Chinese are welcome. 请勿附上配对信息、原始日志或私人文件。
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do? / 使用场景
+      description: Mention the computer you control and where your keyboard and mouse are attached.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired behavior / 期望效果
+      description: Describe one example and any workaround you use today.
+    validations:
+      required: true

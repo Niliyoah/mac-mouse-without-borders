@@ -1,0 +1,27 @@
+# Changelog / 更新记录
+
+## 1.6.1 · Unreleased / 未发布
+
+- Finder file transfers now require opt-in if no preference is saved. The switch takes effect immediately. Enabling or reconnecting skips existing clipboard files.<br>
+  未保存选择时，复制文件自动发送默认关闭。开关即时生效，启用或重连时跳过已有文件。
+- Finder filenames and thumbnails stay out of text and image sync. File headers use a virtual folder.<br>
+  文件名和缩略图不再随普通剪贴板发送，文件头改用虚拟目录。
+- Added a count-only support summary and removed key codes from routine keyboard diagnostics. CLI pairing now requires `--ask-key` or `--key-stdin` instead of a positional secret.<br>
+  增加只含计数的脱敏摘要，移除常规键盘诊断中的键码。命令行密钥参数改为隐藏输入或标准输入。
+- Added bilingual guides, screenshots, issue forms, CI and privacy checks.<br>
+  补充中英文文档、界面截图、反馈模板、持续集成与隐私测试。
+
+## 1.6.0
+
+Automatic legacy and AuthenticatedStream v1 selection, manual overrides, verified protocol history and C# interoperability tests. See [hardware coverage](docs/compatibility.md).
+
+新增新旧协议自动识别、手动切换、已验证协议记录和 C# 互通测试，详见[实机兼容性](docs/compatibility.md)。
+
+## 1.5.x
+
+| Version | Change / 变更 |
+| --- | --- |
+| 1.5.4 | Pinned local Apple Development identity and signature verification / 固定本机开发签名身份并验证签名 |
+| 1.5.3 | Open at login through macOS login items / 支持登录时自动启动 |
+| 1.5.2 | Keychain pairing, timed key reveal and automatic connection / 钥匙串配对、限时查看密钥与自动连接 |
+| 1.5.1 | PowerToys 0.102 support, device lookup and input deduplication / 兼容 0.102，支持设备名连接和跨连接输入去重 |

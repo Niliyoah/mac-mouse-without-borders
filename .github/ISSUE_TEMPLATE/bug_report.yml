@@ -1,0 +1,54 @@
+name: Bug report / 问题反馈
+description: Report a reproducible problem with pairing, input or transfers.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please write in English or Chinese. 请勿提交安全密钥、设备名、IP、文件路径、剪贴板内容或原始日志。
+        For security issues, follow [SECURITY.md](https://github.com/Niliyoah/mac-mouse-without-borders/blob/main/SECURITY.md).
+  - type: input
+    id: versions
+    attributes:
+      label: Versions / 版本
+      description: Include the Mac client, macOS, processor, Windows and exact PowerToys build.
+      placeholder: "1.6.0, macOS 15, Apple Silicon, Windows 11, PowerToys v0.103.3551"
+    validations:
+      required: true
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Connected protocol / 实际协议
+      options:
+        - Authenticated v1
+        - Legacy
+        - Unknown or disconnected
+    validations:
+      required: true
+  - type: dropdown
+    id: direction
+    attributes:
+      label: Direction / 操作方向
+      options: ["Windows → Mac", "Mac → Windows", "Both", "Other"]
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps, expected result and actual result / 复现步骤、预期与实际结果
+      description: For file transfer, say whether the receiving computer saved the file.
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Optional event counts / 可选脱敏摘要
+      description: Use Copy safe summary if available. Never paste raw logs.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy / 隐私
+      options:
+        - label: I removed private information from this report and attachments. 已移除隐私信息。
+          required: true
